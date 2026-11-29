@@ -1,5 +1,37 @@
 # Changelog
 
+## 3.9.3 — 2026-11-28
+Changes from reviewing a real bot log (11 days, three servers):
+- **The reason the spectator cannot get onto a server is now in the log, in words.** The client writes its own console log line
+  by line (`logfile 2` → `stream/<server>/home/q3ut4/qconsole.log`); before, what it printed was buffered and lost when it was
+  restarted, so the log only ever showed the list of `.pk3` files. The bot now shows the client's last real lines (without the
+  `.pk3` list) and names the cause when it recognises it: server full, banned, wrong password, different game version, missing map
+  files, kicked, timed out, or the server not answering.
+- **No more restarting the client every two minutes for hours.** When the spectator cannot get on, the wait before the next try
+  doubles each time (1.5 → 3 → 6 → 12 → 15 minutes), the full report is logged once (and again only if the reason changes), and the
+  bot logs when the spectator is back on. (The log showed one server retried about 350 times over 11 hours.)
+- **Game sound is checked for real.** Once the client has joined, the bot looks whether the game actually plays into its sound sink
+  and logs either `the game is playing into … - the video carries its sound` or that it is NOT, with what the client said about its
+  sound start-up and what to check.
+- **Discord's passing hiccups no longer flood the log.** "Error while sending HTTP request", "Could not decode json", 500/503 and
+  similar are reported at most once every 10 minutes per broadcast, labelled as temporary, with a count, and the bot says when updates
+  go through again. A kill-feed update that failed is now sent again (before, it could be skipped until the next kill).
+- **A clean stop is quiet.** When the bot is stopped, its game client, Xvfb and ffmpeg ending is no longer logged as a crash with
+  "restarting in 2s". The systemd service now uses `KillMode=mixed`, so the bot stops its own programs instead of systemd killing them
+  first (takes effect when the service file is rewritten by the installer).
+- **From the client log that came with the report** (ctf, 66 client starts):
+  - The spectator was often **dropped right after loading the map**, with no message - 52 times, almost only when loading took 15
+    seconds or more (loads under 15 s stayed on). Loads are slow there because the client renders in software (llvmpipe) and sees
+    93,260 files in the server's `.pk3`s. When the spectator drops off after having been on, the bot now sends it `reconnect` after
+    20 seconds (much quicker than starting the client again) and only restarts it if that does not work.
+  - The client took its local network port from the **game servers' range**: 27960-27965 were taken by the servers on the same
+    machine and it sat on 27966 - a port a restarting server could then not get back. Each video's client now gets its own port
+    (29000 + its display number, e.g. 29092), unless you set one yourself.
+  - The client started its sound with SDL's `dummy` driver (that server's sound was set to *No sound*). The game-sound check now names
+    the driver the client used and says plainly when it is one that plays nothing.
+- Tests: 219 pass on Linux (new: the client's own port, reading its sound driver, join reasons, the client log without the .pk3 list, the client log setting, counting playback on the
+  sink, temporary Discord errors, the service file); the real sound run also checks that the game's playback stream is seen on the sink.
+
 ## 3.9.2 — 2026-11-17
 - **No sound on the video: the cause is now in the log, and the game is pointed at its sound output more firmly.**
   - Every video start now says what it does with sound: `sound: off (a silent track) - to hear the game choose Servers > edit >

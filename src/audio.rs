@@ -201,6 +201,28 @@ pub async fn ensure_sink(sink: &str) -> Result<Option<u32>, String> {
     Ok(out.trim().parse::<u32>().ok())
 }
 
+pub const NOT_PLAYING_HINT: &str = "the game client opened no sound output on the bot's sink. Check that the client was built with sound (OpenAL or SDL), that PulseAudio's client library (libpulse0 / pulseaudio-libs) is installed, and look for \"Sound initialization\" or \"SNDDMA\" lines in the client's qconsole.log";
+
+/// How many playback streams go into `sink`, from `pactl list short sinks` (id TAB name ...) and
+/// `pactl list short sink-inputs` (id TAB sink-id TAB ...).
+pub fn count_inputs(sinks: &str, inputs: &str, sink: &str) -> usize {
+    let Some(id) = sinks.lines().find_map(|l| {
+        let mut f = l.split('\t');
+        let id = f.next()?.trim();
+        (f.next()?.trim() == sink).then(|| id.to_string())
+    }) else {
+        return 0;
+    };
+    inputs.lines().filter(|l| l.split('\t').nth(1).map(str::trim) == Some(id.as_str())).count()
+}
+
+/// Is anything (the game) playing into `sink` right now?
+pub async fn streams_into(sink: &str) -> Result<usize, String> {
+    let sinks = run("pactl", &["list", "short", "sinks"], 5).await?;
+    let inputs = run("pactl", &["list", "short", "sink-inputs"], 5).await?;
+    Ok(count_inputs(&sinks, &inputs, sink))
+}
+
 /// Remove a sink this bot created.
 pub async fn release_sink(module: u32) {
     let _ = run("pactl", &["unload-module", &module.to_string()], 5).await;
@@ -323,6 +345,17 @@ mod tests {
         assert!(!env(Sdl::Unknown).iter().any(|e| e.starts_with("SDL_AUDIODRIVER")), "unknown SDL: let it choose");
         let a = client_sound_args().join(" ");
         assert!(a.contains("s_initsound 1") && a.contains("s_muteWhenUnfocused 0") && a.contains("s_muteWhenMinimized 0"));
+    }
+
+    #[test]
+    fn playback_into_the_sink_is_counted_by_sink_id() {
+        let sinks = "0\tauto_null\tmodule-null-sink.c\ts16le 2ch 44100Hz\tIDLE\n12\tgtv_ts_6a30\tmodule-null-sink.c\ts16le 2ch 44100Hz\tRUNNING\n";
+        let inputs = "40\t12\t7\tprotocol-native.c\tfloat32le 2ch 44100Hz\n41\t0\t8\tprotocol-native.c\ts16le 2ch 44100Hz\n";
+        assert_eq!(count_inputs(sinks, inputs, "gtv_ts_6a30"), 1);
+        assert_eq!(count_inputs(sinks, inputs, "auto_null"), 1);
+        assert_eq!(count_inputs(sinks, "", "gtv_ts_6a30"), 0, "nothing playing");
+        assert_eq!(count_inputs(sinks, inputs, "gtv_ts"), 0, "matched by exact name, not by part of it");
+        assert_eq!(count_inputs("", inputs, "gtv_ts_6a30"), 0, "the sink is gone");
     }
 
     #[test]

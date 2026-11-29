@@ -327,7 +327,8 @@ Video check says so).
 * **An existing PulseAudio source** (Linux, advanced) — the older `audio: "pulse"` + `pulse_source` setting, for a sink you
   manage yourself.
 
-The *Check this machine* button and *Video → Test the stream* say whether this computer can do it. Config fields:
+The *Check this machine* button and *Video → Test the stream* say whether this computer can do it. Once the spectator has
+joined, the log says whether the game really plays into the sink (`game sound: the game is playing into …`) or not, and why. Config fields:
 `spectator.audio` (`silent` | `game` | `pulse`), `spectator.audio_device` (Windows), `spectator.pulse_source` (advanced).
 
 ### Several servers at once
@@ -360,8 +361,9 @@ Player port for this server* (`servers.<key>.spectator.web_port`, e.g. `8081`, `
   on the same hand-made `pulse_source` (they would mix — use **Game sound**, which gives each server its own sink).
 * **Cost:** every video runs a game client and an encoder. As a rough guide (an estimate — not measured here) plan for one to
   two CPU cores per 720p30 stream with CPU encoding; GPU encoding, a lower resolution or a lower frame rate reduce it.
-* If the second client never joins while the first works, give it its own local game port with
-  `"extra_client_args": ["+set", "net_port", "27971"]` (a different number per server; not verified here with a real client).
+* Each video's game client gets its **own local network port** (29000 + its display number, e.g. 29090, 29091 …), away
+  from the 27960+ range the game servers use, so a spectator on the same machine never sits on a server's port (since 3.9.3;
+  set your own with `"extra_client_args": ["+set", "net_port", "…"]`).
 * **Windows:** all game clients would open on the same desktop, so several videos at once are **not supported** there (the
   check warns); scoreboards for any number of servers still work. Several simultaneous videos are Linux-only.
 

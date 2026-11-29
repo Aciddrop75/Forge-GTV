@@ -11,7 +11,7 @@ following third-party software. All of it is under permissive licences that are 
 ## Rust libraries compiled into the program
 
 Listed with the licence each crate declares (`cargo metadata`); where a crate offers a choice (`A OR B`) you may use it under
-either. Each crate's full licence text is in its own source package on crates.io. Generated for version 3.9.2; regenerate when
+either. Each crate's full licence text is in its own source package on crates.io. Generated for version 3.9.3; regenerate when
 `Cargo.lock` changes.
 
 | Crate | Version | Licence |

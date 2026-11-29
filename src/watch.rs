@@ -52,6 +52,15 @@ impl WatchDeps {
     }
 }
 
+/// Errors that come from Discord or the network being briefly unavailable (they pass by themselves), as opposed to
+/// Discord refusing the update.
+pub fn is_temporary_discord_error(text: &str) -> bool {
+    let t = text.to_lowercase();
+    ["error while sending http request", "could not decode json", "500", "502", "503", "504", "520", "521", "522", "524", "timed out", "connection reset", "service unavailable", "internal server error", "bad gateway"]
+        .iter()
+        .any(|n| t.contains(n))
+}
+
 struct State {
     parser: Option<LogParser>,
     pending: VecDeque<Event>,
@@ -61,6 +70,9 @@ struct State {
     board_id: Option<u64>,
     feed_id: Option<u64>,
     feed_dirty: bool,
+    /// Discord update failures: when the last one was reported, and how many were not reported since.
+    edit_warned: f64,
+    edit_quiet_fails: u32,
     names: Vec<String>,
     last_relay: HashMap<u64, f64>,
     /// The live scoreboard as last drawn - what the post is closed with when the map changes.
@@ -116,6 +128,8 @@ impl Watch {
                 board_id: None,
                 feed_id: None,
                 feed_dirty: true,
+                edit_warned: 0.0,
+                edit_quiet_fails: 0,
                 names: vec![],
                 last_relay: HashMap::new(),
                 last_board: None,
@@ -581,19 +595,44 @@ impl Watch {
         emb
     }
 
-    async fn edit(&self, which_board: bool, embed: Embed, comps: Option<Components>) {
+    /// Update a post. Returns false when Discord did not take the update (it is then tried again later).
+    async fn edit(&self, which_board: bool, embed: Embed, comps: Option<Components>) -> bool {
         let id = { let st = self.st.lock().unwrap(); if which_board { st.board_id } else { st.feed_id } };
-        let Some(id) = id else { return };
+        let Some(id) = id else { return true };
         match self.deps.chat.edit(self.channel_id, id, embed.clone(), comps.clone()).await {
-            Ok(()) => {}
+            Ok(()) => {
+                let quiet = std::mem::take(&mut self.st.lock().unwrap().edit_quiet_fails);
+                if quiet > 0 {
+                    tracing::info!("[{}] Discord takes the updates again ({} more failed in the meantime and were retried)", self.cfg.key, quiet);
+                }
+                true
+            }
             Err(ChatError::NotFound) => {
                 // the message was deleted: post a fresh one
                 if let Ok(new_id) = self.deps.chat.send(self.channel_id, embed, comps).await {
                     let mut st = self.st.lock().unwrap();
                     if which_board { st.board_id = Some(new_id) } else { st.feed_id = Some(new_id) }
                 }
+                true
             }
-            Err(e) => tracing::warn!("edit failed: {}", e),
+            Err(e) => {
+                let text = e.to_string();
+                let now = urt::now();
+                let mut st = self.st.lock().unwrap();
+                if now - st.edit_warned >= 600.0 {
+                    st.edit_warned = now;
+                    let quiet = std::mem::take(&mut st.edit_quiet_fails);
+                    let more = if quiet > 0 { format!(" ({} more since the last report)", quiet) } else { String::new() };
+                    if is_temporary_discord_error(&text) {
+                        tracing::warn!("[{}] Discord did not take an update - a temporary problem on Discord's side or on the network ({}); it is retried by itself{}", self.cfg.key, text, more);
+                    } else {
+                        tracing::warn!("[{}] Discord refused an update: {}{}", self.cfg.key, text, more);
+                    }
+                } else {
+                    st.edit_quiet_fails += 1;
+                }
+                false
+            }
         }
     }
 
@@ -639,18 +678,21 @@ impl Watch {
                     st.peak_viewers = st.peak_viewers.max(watching);
                 }
                 let comps = self.components(&names);
-                self.edit(true, emb, Some(comps)).await;
+                let _ = self.edit(true, emb, Some(comps)).await; // the scoreboard is redrawn every few seconds anyway
             }
             let dirty = self.st.lock().unwrap().feed_dirty;
             if dirty && now - last_feed >= FEED_EVERY {
                 last_feed = now;
                 self.st.lock().unwrap().feed_dirty = false;
-                self.edit(false, self.build_feed(), None).await;
+                if !self.edit(false, self.build_feed(), None).await {
+                    self.st.lock().unwrap().feed_dirty = true; // try again at the next round
+                }
             }
         }
     }
 
     // ---- Discord -> game chat relay ----
+
 
     pub fn relay(self: &Arc<Self>, author_id: u64, author_name: &str, content: &str) -> bool {
         let c = &self.cfg;
@@ -1032,6 +1074,17 @@ pub mod tests {
             posts.push(to_json(w.channel_id, &w.build_feed()));
         }
         std::fs::write(&out, serde_json::to_string_pretty(&json!({"size": size, "posts": posts})).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn discords_passing_errors_are_told_apart_from_refusals() {
+        for t in ["Error while sending HTTP request.", "[Serenity] Could not decode json when receiving error response from discord:, expected value at line 1 column 1",
+                  "503: Service Unavailable", "500: Internal Server Error", "522", "operation timed out"] {
+            assert!(is_temporary_discord_error(t), "{}", t);
+        }
+        for t in ["missing permissions", "Unknown Message", "Invalid Form Body"] {
+            assert!(!is_temporary_discord_error(t), "{}", t);
+        }
     }
 
     #[tokio::test]

@@ -1,6 +1,6 @@
 # The Forge GTV — Windows install walkthrough
 
-**Owner: [TFG]Aciddrop** · Rust edition 3.9.2 · Windows 10 / 11 (64-bit), also Windows Server 2019+
+**Owner: [TFG]Aciddrop** · Rust edition 3.9.3 · Windows 10 / 11 (64-bit), also Windows Server 2019+
 
 > ## ⚠ Read this first: the Windows build is untested
 > The program was written and tested on **Linux**. The Windows installer, the Task Scheduler registration, the keep-alive
@@ -59,11 +59,11 @@ Urban Terror client, and a Windows session that stays logged in and unlocked (Pa
 
 ## 2. Get and check the installer
 
-1. Download `forge-gtv-setup-3.9.2-windows-x86_64.exe` (and `SHA256SUMS-windows.txt` if provided) into your **Downloads**
+1. Download `forge-gtv-setup-3.9.3-windows-x86_64.exe` (and `SHA256SUMS-windows.txt` if provided) into your **Downloads**
    folder — **not** the folder you will install to (the installer refuses that).
 2. *(Recommended)* verify it in PowerShell; the hash must match the checksum file:
    ```powershell
-   Get-FileHash "$env:USERPROFILE\Downloads\forge-gtv-setup-3.9.2-windows-x86_64.exe" -Algorithm SHA256
+   Get-FileHash "$env:USERPROFILE\Downloads\forge-gtv-setup-3.9.3-windows-x86_64.exe" -Algorithm SHA256
    ```
 3. **SmartScreen ("Windows protected your PC").** The file is not code-signed, so Windows may warn the first time. If the
    hash matches, click **More info → Run anyway**. If the browser marks the download as blocked: right-click the file →
@@ -131,10 +131,10 @@ create a shortcut there with the target `"%LOCALAPPDATA%\forge-gtv\forge-gtv.cmd
 ### Unattended install *(more)*
 
 ```powershell
-.\forge-gtv-setup-3.9.2-windows-x86_64.exe install --yes --service logon --password "a-long-password" --no-open
+.\forge-gtv-setup-3.9.3-windows-x86_64.exe install --yes --service logon --password "a-long-password" --no-open
 # administrator PowerShell:
-.\forge-gtv-setup-3.9.2-windows-x86_64.exe install --yes --service startup --dir "C:\ProgramData\forge-gtv" --password "a-long-password" --no-open
-.\forge-gtv-setup-3.9.2-windows-x86_64.exe install --dry-run --yes --service logon     # show, change nothing
+.\forge-gtv-setup-3.9.3-windows-x86_64.exe install --yes --service startup --dir "C:\ProgramData\forge-gtv" --password "a-long-password" --no-open
+.\forge-gtv-setup-3.9.3-windows-x86_64.exe install --dry-run --yes --service logon     # show, change nothing
 ```
 
 Options: `--dir`, `--service startup|logon|none`, `--admin-port N`, `--password P`, `--existing upgrade|clean|fresh`, `--no-video-deps`,
@@ -379,7 +379,7 @@ If you have `forge-gtv-<version>-source.zip` and do not want to trust a prebuilt
 3. It runs the tests, builds, and writes `dist\forge-gtv-setup-<version>-windows-x86_64.exe` and `dist\SHA256SUMS-windows.txt`.
    The first build downloads and compiles dependencies and takes several minutes.
 
-Alternative: `.github/workflows/release.yml` — pushing a tag such as `v3.9.2` makes GitHub build the Windows and Linux installers.
+Alternative: `.github/workflows/release.yml` — pushing a tag such as `v3.9.3` makes GitHub build the Windows and Linux installers.
 
 ## 13. Troubleshooting
 

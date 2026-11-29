@@ -1,6 +1,6 @@
 [package]
 name = "forge-gtv"
-version = "3.9.2"
+version = "3.9.3"
 edition = "2024"
 description = "The Forge GTV - broadcast an Urban Terror server into Discord (live scoreboard, kill feed, optional spectator video)"
 license = "GPL-3.0-or-later"

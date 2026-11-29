@@ -128,6 +128,7 @@ pub async fn run(config_path: PathBuf, logs: LogBuffer) -> Result<i32> {
     }
 
     wait_for_signal().await;
+    crate::util::set_shutting_down();
     tracing::info!("shutting down");
     shutdown(&app).await;
     let _ = std::fs::remove_file(&pid_path);

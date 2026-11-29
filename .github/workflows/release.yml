@@ -2,8 +2,8 @@ name: release
 # Compiles the source on GitHub's own Linux and Windows machines and publishes the installers as a Release.
 #
 # Two ways to start it (anyone with write access to the repository, including the owner of a fork):
-#   1. Push a tag that starts with "v" (for example  git tag v3.9.2 && git push origin v3.9.2 ).
-#   2. Actions tab -> "release" -> "Run workflow": type a tag such as v3.9.2 to build AND publish a Release, or leave the box
+#   1. Push a tag that starts with "v" (for example  git tag v3.9.3 && git push origin v3.9.3 ).
+#   2. Actions tab -> "release" -> "Run workflow": type a tag such as v3.9.3 to build AND publish a Release, or leave the box
 #      empty to only build (the files then appear as downloads at the bottom of the run, nothing is published).
 on:
   push:
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to create, e.g. v3.9.2 (leave empty to only build the files, without a release)"
+        description: "Release tag to create, e.g. v3.9.3 (leave empty to only build the files, without a release)"
         required: false
         default: ""
 

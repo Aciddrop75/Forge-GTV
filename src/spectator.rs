@@ -96,6 +96,9 @@ pub fn build_client_argv(cfg: &SpectatorConfig, host: &str, port: u16, home: &st
         s("+set"), s("com_maxfps"), cfg.fps.to_string(),
         s("+set"), s("in_nograb"), s("1"),
         s("+set"), s("cl_allowDownload"), s("1"),
+        // the client's own console log, written line by line (logfile 2), so the reason it could not join survives a
+        // restart; what it prints to stdout is buffered and lost when it is stopped
+        s("+set"), s("logfile"), s("2"),
     ];
     if platform == Platform::Windows {
         // pin the window to the top-left corner so the desktop capture frames it exactly
@@ -117,6 +120,23 @@ pub fn build_client_argv(cfg: &SpectatorConfig, host: &str, port: u16, home: &st
 #[cfg(test)]
 pub fn build_ffmpeg_argv(cfg: &SpectatorConfig, display: &str, hls_dir: &str, platform: Platform, enc: crate::gpu::Encoder) -> Result<Vec<String>> {
     build_ffmpeg_argv_audio(cfg, display, hls_dir, platform, enc, &AudioIn::resolve(cfg, platform, None))
+}
+
+/// The local network port the spectator client uses. Urban Terror clients and servers both start at 27960 and step up
+/// when it is taken, so a spectator on the same machine as the game servers would sit on a port meant for a server
+/// (seen in a real log: 27960-27965 taken, client on 27966) - and keep a restarting server from getting it back. Each
+/// video's client gets its own port well away from that range instead.
+pub fn client_net_port(display_num: u32) -> u16 {
+    (29_000 + (display_num % 1_000)) as u16
+}
+
+/// Put `+set net_port <own port>` in front of `+exec`, unless the owner chose one in the extra client arguments.
+pub fn with_own_client_port(argv: &mut Vec<String>, cfg: &SpectatorConfig, display_num: u32) {
+    if cfg.extra_client_args.iter().any(|a| a.eq_ignore_ascii_case("net_port")) {
+        return;
+    }
+    let at = argv.iter().position(|a| a == "+exec").unwrap_or(argv.len());
+    argv.splice(at..at, ["+set".to_string(), "net_port".to_string(), client_net_port(display_num).to_string()]);
 }
 
 pub fn build_ffmpeg_argv_audio(cfg: &SpectatorConfig, display: &str, hls_dir: &str, platform: Platform, enc: crate::gpu::Encoder, audio: &AudioIn) -> Result<Vec<String>> {
@@ -207,6 +227,47 @@ pub fn explain_failure(text: &str) -> Option<&'static str> {
     HINTS.iter().find(|(needle, _)| low.contains(needle)).map(|(_, hint)| *hint)
 }
 
+/// Why the game client did not get onto the server, from its console log, in words.
+pub fn explain_join(text: &str) -> Option<&'static str> {
+    let low = text.to_lowercase();
+    const JOIN_HINTS: &[(&str, &str)] = &[
+        ("server is full", "the game server is full - the spectator needs a free slot (raise sv_maxclients or keep a private slot for it with sv_privateClients + sv_privatePassword and the video's server password)"),
+        ("banned", "the game server refuses the spectator as banned - remove its address from the server's ban list (removeip / banlist)"),
+        ("invalid password", "the game server wants a password - enter it as the video's server password"),
+        ("server password", "the game server wants a password - enter it as the video's server password"),
+        ("protocol version", "the game server runs a different Urban Terror version than the spectator client - use the same version for both"),
+        ("invalid .pk3 files referenced", "the spectator client is missing map files the server uses - put the server's .pk3 files in the client's q3ut4 folder, or allow downloads on the server"),
+        ("couldn't load", "the spectator client is missing a file the map needs - copy the server's .pk3 files into the client's q3ut4 folder"),
+        ("could not download", "a map download failed - copy the map's .pk3 into the client's q3ut4 folder"),
+        ("was kicked", "the spectator was kicked from the game server - check the server's kick/idle rules (an idle spectator can be kicked by g_inactivity or a mod)"),
+        ("kicked", "the spectator was kicked from the game server - check the server's kick/idle rules (an idle spectator can be kicked by g_inactivity or a mod)"),
+        ("server timed out", "the connection to the game server timed out - is the server up and reachable from this machine?"),
+        ("connection interrupted", "the connection to the game server keeps dropping"),
+        ("resending challenge", "the game server does not answer the spectator's connection request - is it up, and are the address and port right?"),
+        ("awaiting challenge", "the game server does not answer the spectator's connection request - is it up, and are the address and port right?"),
+        ("awaiting connection", "the game server does not answer the spectator's connection request - is it up, and are the address and port right?"),
+    ];
+    JOIN_HINTS.iter().find(|(needle, _)| low.contains(needle)).map(|(_, hint)| *hint)
+}
+
+/// The sound driver the client says it uses (`SDL audio driver is "pulseaudio".`), the last one in the text.
+pub fn sdl_audio_driver(console: &str) -> Option<String> {
+    console.lines().rev().find_map(|l| l.split("SDL audio driver is \"").nth(1).and_then(|r| r.split('"').next()).map(str::to_string))
+}
+
+/// Lines worth showing from a client log: not the list of every .pk3 file it found at start-up.
+pub fn interesting_client_lines(text: &str, n: usize) -> Vec<String> {
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| l.trim_end().to_string())
+        .filter(|l| {
+            let t = l.trim();
+            !t.is_empty() && !(t.ends_with(" files)") && t.contains(".pk3")) && !t.starts_with("----- ") && !is_benign(t)
+        })
+        .collect();
+    lines[lines.len().saturating_sub(n)..].to_vec()
+}
+
 pub fn is_benign(line: &str) -> bool {
     let l = line.to_lowercase();
     l.contains("libegl warning") || l.contains("/dev/dri/") || l.starts_with("mesa:") || l.contains("mesa-loader") || l.contains("failed to open /dev/dri")
@@ -291,6 +352,15 @@ struct Health {
     /// client_started value for which `team s` was already sent once, and when it was last sent.
     team_cmd_for: f64,
     last_team_cmd: f64,
+    /// Rejoin attempts in a row that did not get the client onto the server, and the reason last reported.
+    join_fails: u32,
+    last_reason: String,
+    /// The watchdog stopped the client on purpose: the supervisor should not report it as a crash.
+    restart_requested: bool,
+    /// client_started value for which the "is the game playing into the sink" check was done.
+    sound_checked_for: f64,
+    /// The last_seen moment a `reconnect` was already asked for (the client dropped off after loading the map).
+    reconnect_for: f64,
 }
 
 pub struct Streamer {
@@ -415,7 +485,8 @@ impl Streamer {
         *self.audio.lock().unwrap() = self.prepare_audio().await;
         let env = self.env();
         let home = self.home_dir().to_string_lossy().into_owned();
-        let argv = build_client_argv(&self.cfg, &self.host, self.port, &home, self.platform);
+        let mut argv = build_client_argv(&self.cfg, &self.host, self.port, &home, self.platform);
+        with_own_client_port(&mut argv, &self.cfg, self.display_num());
         tasks.push(self.spawn_supervised("client", Ok(argv), env.clone(), Some(PathBuf::from(&self.cfg.base_path)), rx()));
         self.health.lock().unwrap().client_started = urt::now();
         let hls = self.hls_dir().to_string_lossy().into_owned();
@@ -593,12 +664,20 @@ impl Streamer {
                 _ = restart.notified() => { let _ = child.kill().await; None }
                 _ = stop.sleep(Duration::from_secs(86_400 * 365)) => { let _ = child.kill().await; return; }
             };
+            if stop.is_stopped() || crate::util::shutting_down() {
+                return; // the bot is stopping: its children ending is expected, not a crash
+            }
             if urt::now() - started > 30.0 {
                 backoff = 2.0; // it was healthy for a while
             }
-            tracing::warn!("[{}] {} exited ({}); restarting in {:.0}s", self.key, name, code.map(|c| c.to_string()).unwrap_or_else(|| "signal".into()), backoff);
-            if code != Some(0) {
-                self.report_failure(name, &log_path, offset);
+            let requested = name == "client" && std::mem::take(&mut self.health.lock().unwrap().restart_requested);
+            if requested {
+                tracing::debug!("[{}] client restarted by the watchdog", self.key);
+            } else {
+                tracing::warn!("[{}] {} exited ({}); restarting in {:.0}s", self.key, name, code.map(|c| c.to_string()).unwrap_or_else(|| "signal".into()), backoff);
+                if code != Some(0) {
+                    self.report_failure(name, &log_path, offset);
+                }
             }
             if stop.sleep_secs(backoff).await {
                 return;
@@ -616,8 +695,25 @@ impl Streamer {
             tracing::warn!("[{}] {} printed nothing before it died; full log: {}", self.key, name, path.display());
             return;
         }
-        let lines: Vec<&str> = text.lines().collect();
-        let last = lines[lines.len().saturating_sub(6)..].join("\n    ");
+        let last = if name == "client" {
+            // the client's console log has what it said last (its stdout is buffered); without the .pk3 file list
+            let console = self.console_tail(40_000);
+            let mut l = interesting_client_lines(&console, 6);
+            if l.is_empty() {
+                l = interesting_client_lines(&text, 6);
+            }
+            if let Some(h) = explain_join(&console) {
+                tracing::warn!("[{}] hint: {}", self.key, h);
+            }
+            l.join("\n    ")
+        } else {
+            let lines: Vec<&str> = text.lines().collect();
+            lines[lines.len().saturating_sub(6)..].join("\n    ")
+        };
+        if last.is_empty() {
+            tracing::warn!("[{}] {} exited without saying why; full log: {}", self.key, name, path.display());
+            return;
+        }
         tracing::warn!("[{}] last {} output (full log: {}):\n    {}", self.key, name, path.display(), last);
         if let Some(h) = explain_failure(&text) {
             tracing::warn!("[{}] hint: {}", self.key, h);
@@ -678,23 +774,114 @@ impl Streamer {
         }
     }
 
+    /// Where the client writes its console log (`logfile 2`).
+    fn console_path(&self) -> PathBuf {
+        self.home_dir().join(&self.cfg.game_dir).join("qconsole.log")
+    }
+
+    /// The end of the client's console log (at most `max` bytes).
+    fn console_tail(&self, max: u64) -> String {
+        use std::io::{Read, Seek, SeekFrom};
+        let Ok(mut f) = std::fs::File::open(self.console_path()) else { return String::new() };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        let _ = f.seek(SeekFrom::Start(len.saturating_sub(max)));
+        let mut buf = Vec::new();
+        let _ = f.read_to_end(&mut buf);
+        String::from_utf8_lossy(&buf).into_owned()
+    }
+
     async fn watchdog_loop(self: Arc<Self>, mut stop: StopRx) {
-        let grace = 90.0; // map downloads can be slow
         while !stop.sleep_secs(5.0).await {
-            let (snap_ts, reference) = {
+            let (snap_ts, reference, fails, joined, started) = {
                 let h = self.health.lock().unwrap();
-                (h.last_snap.as_ref().map(|s| s.ts), h.last_seen.max(h.client_started))
+                (h.last_snap.as_ref().map(|s| s.ts), h.last_seen.max(h.client_started), h.join_fails, h.joined_at >= h.client_started && h.joined_at > 0.0, h.client_started)
             };
             let Some(ts) = snap_ts else { continue };
             let now = urt::now();
             if now - ts > 15.0 {
                 continue;
             }
+            if joined {
+                if fails > 0 {
+                    tracing::info!("[{}] the spectator is on the server again (after {} attempt{})", self.key, fails + 1, if fails == 0 { "" } else { "s" });
+                    let mut h = self.health.lock().unwrap();
+                    h.join_fails = 0;
+                    h.last_reason.clear();
+                }
+                self.check_sound_once(started).await;
+            }
+            // It was on the server in this run and has dropped off (in a real log this happened right after a slow map
+            // load, with no message): ask it to reconnect - much quicker than starting the whole client again.
+            let (seen, last_seen, asked) = {
+                let h = self.health.lock().unwrap();
+                (h.last_seen >= h.client_started && h.last_seen > 0.0, h.last_seen, h.reconnect_for)
+            };
+            if seen && now - last_seen > 20.0 && now - last_seen < 80.0 && asked != last_seen {
+                self.health.lock().unwrap().reconnect_for = last_seen;
+                let console = self.console_tail(20_000);
+                tracing::info!("[{}] the spectator dropped off the server{}; asking it to reconnect", self.key,
+                    explain_join(&console).map(|h| format!(" ({})", h)).unwrap_or_default());
+                self.run_commands(&["reconnect".to_string()]).await;
+                continue;
+            }
+            // map downloads can be slow; after failed attempts wait longer before the next (up to 15 minutes), so a
+            // server that is down, full or refusing the spectator does not get a new connection every two minutes
+            let grace = (90.0 * 2f64.powi(fails.min(4) as i32)).min(900.0);
             if now - reference > grace {
-                tracing::warn!("[{}] spectator not on the server; restarting client", self.key);
-                self.health.lock().unwrap().client_started = now;
+                let console = self.console_tail(40_000);
+                let reason = explain_join(&console).unwrap_or("").to_string();
+                let next = (90.0 * 2f64.powi((fails + 1).min(4) as i32)).min(900.0);
+                let first = fails == 0;
+                let changed = reason != self.health.lock().unwrap().last_reason;
+                if first || changed {
+                    let last = interesting_client_lines(&console, 6).join("\n    ");
+                    tracing::warn!("[{}] the spectator is not on the server; restarting the client (next check in {:.0} min){}", self.key, next / 60.0,
+                        if last.is_empty() { String::new() } else { format!("\n    client said last ({}):\n    {}", self.console_path().display(), last) });
+                    if !reason.is_empty() {
+                        tracing::warn!("[{}] hint: {}", self.key, reason);
+                    }
+                } else {
+                    tracing::info!("[{}] the spectator is still not on the server (attempt {}); next check in {:.0} min", self.key, fails + 1, next / 60.0);
+                }
+                {
+                    let mut h = self.health.lock().unwrap();
+                    h.client_started = now;
+                    h.join_fails = fails + 1;
+                    h.last_reason = reason;
+                    h.restart_requested = true;
+                }
                 self.restart_client();
             }
+        }
+    }
+
+    /// Once per client start, after it has joined: is the game really playing into the bot's sound sink?
+    async fn check_sound_once(&self, started: f64) {
+        let Some(sink) = self.audio.lock().unwrap().sink().map(str::to_string) else { return };
+        {
+            let mut h = self.health.lock().unwrap();
+            if h.sound_checked_for == started || urt::now() - h.joined_at < 20.0 {
+                return;
+            }
+            h.sound_checked_for = started;
+        }
+        match crate::audio::streams_into(&sink).await {
+            Ok(n) if n > 0 => tracing::info!("[{}] game sound: the game is playing into {} - the video carries its sound", self.key, sink),
+            Ok(_) => {
+                let console = self.console_tail(200_000);
+                if let Some(d) = sdl_audio_driver(&console) {
+                    if d == "dummy" || d == "disk" {
+                        tracing::warn!("[{}] game sound: the client started its sound with SDL's \"{}\" driver, which plays nothing - it did not get the bot's sound settings (is this the video that was started after Game sound was chosen?)", self.key, d);
+                    } else {
+                        tracing::warn!("[{}] game sound: the client uses SDL's \"{}\" sound driver", self.key, d);
+                    }
+                }
+                let said: Vec<String> = console.lines().filter(|l| { let l = l.to_lowercase(); l.contains("sound") || l.contains("audio") || l.contains("openal") || l.contains("sdl_") }).map(|l| l.trim().to_string()).take(6).collect();
+                tracing::warn!("[{}] game sound: the game is NOT playing into {} - the video has no game sound.{}", self.key, sink,
+                    if said.is_empty() { " The client's console log says nothing about sound.".to_string() } else { format!(" What the client says about sound:\n    {}", said.join("\n    ")) });
+                tracing::warn!("[{}] hint: {}", self.key, crate::audio::NOT_PLAYING_HINT);
+            }
+            Err(e) => tracing::warn!("[{}] game sound: could not check the sink ({})", self.key, e),
         }
     }
 
@@ -1024,6 +1211,53 @@ mod tests {
     }
 
     #[test]
+    fn the_client_gets_its_own_port_away_from_the_game_servers() {
+        let mut a = build_client_argv(&cfg(), "h", 27960, "/w/home", Platform::Linux);
+        with_own_client_port(&mut a, &cfg(), 92);
+        let j = a.join(" ");
+        assert!(j.contains("+set net_port 29092 +exec"), "{}", j);
+        assert!(!(27960..=27999).contains(&client_net_port(92)) && client_net_port(90) != client_net_port(91));
+        // the owner's own choice wins
+        let mut c = cfg();
+        c.extra_client_args = vec!["+set".into(), "net_port".into(), "27971".into()];
+        let mut a = build_client_argv(&c, "h", 27960, "/w/home", Platform::Linux);
+        with_own_client_port(&mut a, &c, 92);
+        assert_eq!(a.iter().filter(|x| *x == "net_port").count(), 1);
+    }
+
+    #[test]
+    fn the_clients_sound_driver_is_read_from_its_console_log() {
+        let log = "------ Initializing Sound ------\nInitializing SDL audio driver...\nSDL audio driver is \"dummy\".\nSDL_AudioSpec:\n";
+        assert_eq!(sdl_audio_driver(log).as_deref(), Some("dummy"));
+        assert_eq!(sdl_audio_driver(&format!("{}SDL audio driver is \"pulseaudio\".\n", log)).as_deref(), Some("pulseaudio"));
+        assert_eq!(sdl_audio_driver("no sound lines"), None);
+    }
+
+    #[test]
+    fn why_the_spectator_did_not_join_is_said_in_words() {
+        assert!(explain_join("Server is full.\n").unwrap().contains("full"));
+        assert!(explain_join("^1You are BANNED from this server").unwrap().contains("ban"));
+        assert!(explain_join("Server: Invalid password").unwrap().contains("password"));
+        assert!(explain_join("Server uses protocol version 70 (yours is 68).").unwrap().contains("version"));
+        assert!(explain_join("Resending challenge...\nResending challenge...").unwrap().contains("does not answer"));
+        assert!(explain_join("ERROR: Couldn't load maps/ut4_x.bsp").unwrap().contains(".pk3"));
+        assert!(explain_join("Server is full").is_some() && explain_join("------- Game Initialization -------\nloaded 33 files").is_none());
+    }
+
+    #[test]
+    fn the_pk3_file_list_is_left_out_of_the_reported_client_output() {
+        let log = "----- FS_Startup -----\n/home/urt/GameServer//q3ut4/ut4_simpsons_b5.pk3 (501 files)\n/home/urt/GameServer//q3ut4/zpak000.pk3 (12 files)\nResending challenge...\nServer is full.\n";
+        assert_eq!(interesting_client_lines(log, 6), vec!["Resending challenge...", "Server is full."]);
+        assert!(interesting_client_lines("/a/b.pk3 (3 files)\n", 6).is_empty());
+    }
+
+    #[test]
+    fn the_client_writes_its_console_log_line_by_line() {
+        let a = build_client_argv(&cfg(), "h", 1, "/w/home", Platform::Linux).join(" ");
+        assert!(a.contains("+set logfile 2"), "{}", a);
+    }
+
+    #[test]
     fn harmless_gpu_warnings_are_not_reported_as_failures() {
         assert!(explain_failure("libEGL warning: failed to open /dev/dri/card0: Permission denied").is_none());
         assert!(explain_failure("libEGL warning: DRI2: failed to authenticate\nMESA: error: ZINK: failed to choose pdev\nglx: failed to create dri3 screen").is_none());
@@ -1274,6 +1508,8 @@ mod tests {
         let env = std::fs::read_to_string(t.join("client.env")).unwrap_or_default();
         assert_eq!(env.trim(), format!("sink={} driver=", sink), "the client gets the sink and no forced sound driver");
         // the first finished segment must contain the tone (silence measures around -91 dB)
+        // the check the watchdog runs once the client has joined: the stand-in game is a playback stream on our sink
+        assert!(crate::audio::streams_into(&sink).await.unwrap() >= 1, "the game's playback stream is not seen on the sink");
         let probe = std::process::Command::new("ffmpeg").args(["-hide_banner", "-i"]).arg(&segs[1]).args(["-vn", "-af", "volumedetect", "-f", "null", "-"]).output().unwrap();
         let text = String::from_utf8_lossy(&probe.stderr).into_owned();
         let mean: f64 = text.lines().find_map(|l| l.split("mean_volume:").nth(1)).and_then(|v| v.trim().trim_end_matches("dB").trim().parse().ok()).unwrap_or(-99.0);

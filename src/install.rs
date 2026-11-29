@@ -208,7 +208,7 @@ pub fn systemd_unit(dest: &Path, user: Option<&str>, system: bool) -> String {
     }
     s.push_str(&format!(
         "WorkingDirectory={dest}/shared\nEnvironment=FORGE_GTV_SERVICE=1\nEnvironment=FORGE_GTV_CONFIG={dest}/shared/config.json\nEnvironmentFile=-{dest}/shared/secrets.env\n\
-         ExecStart={exe} run\nRestart=always\nRestartSec=5\nKillSignal=SIGTERM\nTimeoutStopSec=25\n\n[Install]\nWantedBy={wanted}\n",
+         ExecStart={exe} run\nRestart=always\nRestartSec=5\nKillSignal=SIGTERM\nKillMode=mixed\nTimeoutStopSec=25\n\n[Install]\nWantedBy={wanted}\n",
         dest = dest.display(), exe = exe.display(), wanted = if system { "multi-user.target" } else { "default.target" }));
     s
 }
@@ -849,6 +849,7 @@ pub mod tests {
         let u = systemd_unit(Path::new("/opt/forge-gtv"), Some("bob"), true);
         assert!(u.contains("User=bob") && u.contains("ExecStart=/opt/forge-gtv/current/forge-gtv run") && u.contains("Restart=always"));
         assert!(u.contains("FORGE_GTV_SERVICE=1") && u.contains("WantedBy=multi-user.target"));
+        assert!(u.contains("KillMode=mixed"), "the bot stops its own game client, Xvfb and ffmpeg instead of systemd killing them first");
         let u = systemd_unit(Path::new("/home/b/forge-gtv"), Some("b"), false);
         assert!(!u.contains("User=") && u.contains("WantedBy=default.target"));
         assert!(launcher_cmd(Path::new("C:\\urt"), "3.0.0").contains("releases\\3.0.0\\forge-gtv.exe") || launcher_cmd(Path::new("C:\\urt"), "3.0.0").contains("3.0.0"));

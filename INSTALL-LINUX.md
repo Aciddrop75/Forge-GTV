@@ -1,6 +1,6 @@
 # The Forge GTV — Linux install walkthrough
 
-**Owner: [TFG]Aciddrop** · Rust edition 3.9.2 · Linux x86-64 (Ubuntu, Debian, Fedora, Arch … anything from the last ~10 years)
+**Owner: [TFG]Aciddrop** · Rust edition 3.9.3 · Linux x86-64 (Ubuntu, Debian, Fedora, Arch … anything from the last ~10 years)
 
 > Looking for Windows? See `INSTALL-WINDOWS.md`. · Free software under the GNU GPL v3 or later, no warranty — see the end of this guide.
 >
@@ -52,7 +52,7 @@ Put the files in your **Downloads** folder — **not** the folder you will insta
 ![Download, verify, make executable, run](docs/img/term-download.png)
 
 1. **①** Verify: `sha256sum -c --ignore-missing SHA256SUMS` must print `OK`.
-2. **②** Make it runnable: `chmod +x forge-gtv-setup-3.9.2-linux-x86_64`.
+2. **②** Make it runnable: `chmod +x forge-gtv-setup-3.9.3-linux-x86_64`.
 3. **③** Run it (next part). If it says `Permission denied`, the folder may be mounted `noexec`: copy it to your home folder.
 
 ## 3. Run the installer
@@ -61,7 +61,7 @@ Put the files in your **Downloads** folder — **not** the folder you will insta
 
 ```bash
 cd ~/Downloads
-./forge-gtv-setup-3.9.2-linux-x86_64
+./forge-gtv-setup-3.9.3-linux-x86_64
 ```
 
 This is the real installer output (it was run here with the "don't register anything" answer, so the last lines differ
@@ -102,7 +102,7 @@ With option 2 you will also see `service registered and started` and a hint abou
 
 ```bash
 cd ~/Downloads
-sudo ./forge-gtv-setup-3.9.2-linux-x86_64
+sudo ./forge-gtv-setup-3.9.3-linux-x86_64
 ```
 
 Answer: Enter for `/opt/forge-gtv`, Enter for **1) System service**, Enter for port `8787`. What it does:
@@ -130,9 +130,9 @@ nohup ~/forge-gtv/forge-gtv run >/dev/null 2>&1 &   # or run it inside tmux / sc
 `--yes` asks nothing and takes defaults for whatever you do not pass.
 
 ```bash
-./forge-gtv-setup-3.9.2-linux-x86_64 install --yes --service user --dir "$HOME/forge-gtv" --password 'a-long-password' --no-open
-sudo ./forge-gtv-setup-3.9.2-linux-x86_64 install --yes --service system --dir /opt/forge-gtv --password 'a-long-password' --no-open
-./forge-gtv-setup-3.9.2-linux-x86_64 install --dry-run --yes --service user     # show, change nothing
+./forge-gtv-setup-3.9.3-linux-x86_64 install --yes --service user --dir "$HOME/forge-gtv" --password 'a-long-password' --no-open
+sudo ./forge-gtv-setup-3.9.3-linux-x86_64 install --yes --service system --dir /opt/forge-gtv --password 'a-long-password' --no-open
+./forge-gtv-setup-3.9.3-linux-x86_64 install --dry-run --yes --service user     # show, change nothing
 ```
 
 Options: `--dir`, `--service system|user|none`, `--admin-port N`, `--password P`, `--existing upgrade|clean|fresh`,

@@ -68,6 +68,17 @@ pub fn utc_stamp() -> String {
     chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
+static SHUTTING_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The bot is stopping (it got its stop signal). Its child programs ending now is expected, not a crash.
+pub fn shutting_down() -> bool {
+    SHUTTING_DOWN.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+pub fn set_shutting_down() {
+    SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// True when the bot was started by its service wrapper (systemd unit or Windows keep-alive loop).
 /// `URT_GTV_SERVICE` is the name used before the project was renamed to The Forge GTV; it still counts.
 pub fn under_service() -> bool {
