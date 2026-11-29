@@ -29,6 +29,7 @@ Changes from reviewing a real bot log (11 days, three servers):
     (29000 + its display number, e.g. 29092), unless you set one yourself.
   - The client started its sound with SDL's `dummy` driver (that server's sound was set to *No sound*). The game-sound check now names
     the driver the client used and says plainly when it is one that plays nothing.
+- Security: `url` 2.5.9 (RUSTSEC-2026-0592, a stack overflow on nested `blob:` addresses; found by the weekly dependency check).
 - Tests: 219 pass on Linux (new: the client's own port, reading its sound driver, join reasons, the client log without the .pk3 list, the client log setting, counting playback on the
   sink, temporary Discord errors, the service file); the real sound run also checks that the game's playback stream is seen on the sink.
 
