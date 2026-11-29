@@ -77,7 +77,7 @@ either. Each crate's full licence text is in its own source package on crates.io
 | crypto-primes | 0.7.2 | Apache-2.0 OR MIT |
 | ctr | 0.10.1 | MIT OR Apache-2.0 |
 | ctutils | 0.4.8 | Apache-2.0 OR MIT |
-| curve25519-dalek | 5.0.0 | BSD-3-Clause |
+| curve25519-dalek | 5.1.0 | BSD-3-Clause |
 | curve25519-dalek-derive | 0.1.1 | MIT/Apache-2.0 |
 | dashmap | 6.2.1 | MIT |
 | data-encoding | 2.11.1 | MIT |

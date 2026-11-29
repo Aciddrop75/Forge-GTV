@@ -23,6 +23,10 @@ the setting you chose, and nothing here shortens it):
   Now it starts two segments behind, buffers less, and jumps back to the live edge when it has drifted more than 8 seconds
   (also when you come back to the tab). With a 2-second segment that is about 4 s behind the delayed edge instead of 6 s.
 - The list of status snapshots is searched by halving instead of walking it, several times a second (a small saving).
+- **Dependency fix (RUSTSEC-2026-0620).** `curve25519-dalek` 5.0.0 has a scalar multiplication bug in its AVX-512 code, found by the
+  dependency check (the "audit" job) on 2026-11-29. The bot uses it only for SSH/SFTP key handling (`russh`). Updated to 5.1.0, the
+  patched version; nothing else in the lock file changed. `cargo audit` is clean again (apart from the "chrono is unmaintained"
+  notice, for which there is no fixed version).
 - Checked and left as they are: the video encoder settings (x264 `veryfast` with `zerolatency`, 2-second segments with a
   keyframe at each), the segment and playlist serving, the camera director. If the picture itself stutters or falls behind, that is
   almost always the machine: the game client draws in software and x264 encodes on the same CPU. Lower `fps` or the size, use
