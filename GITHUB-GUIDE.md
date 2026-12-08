@@ -307,7 +307,7 @@ guide.*
 |---|---|
 | Making the clean copy from the zip, `git init`, `git add`, both safety checks, the commit and the author check | **run** on Linux with the real 3.9.5 files (the picture above is that output) |
 | Pushing the branch to github.com, the **ci** workflow and the **release** workflow (version 3.9.4 was published this way, with both installers) | **run** on GitHub by the project owner's repository |
-| The Windows installer that the release workflow builds | compiled on GitHub; **never run** on a Windows computer |
+| The Windows installer that the release workflow builds | compiled on GitHub, where the unit tests also pass on its Windows machine (213 for 3.9.5); the installer itself was **never run** on a Windows computer |
 | Every GitHub web page, button name and setting | **not checked page by page** — GitHub's screens change; two of the settings paths were read from GitHub's documentation, the rest are from knowledge of the site and may have moved |
 | The PowerShell commands, Git for Windows, Credential Manager | **not run** on Windows |
 | `filter-repo` | **not run** |
