@@ -386,7 +386,7 @@ fn public_url_check(public_url: &str) -> Check {
     if private {
         Check::info("public url", format!("{}  is a private/LAN address: only viewers on the same network (or this computer) can open the Discord button. For friends elsewhere use your public address, a port-forward, or a tunnel", public_url))
     } else {
-        Check::info("public url", format!("{}  (viewers need this reachable; the page also loads hls.js from cdn.jsdelivr.net in their browser)", public_url))
+        Check::info("public url", format!("{}  (viewers need this reachable; the player page and its video library are served by the bot itself, nothing is loaded from another site)", public_url))
     }
 }
 

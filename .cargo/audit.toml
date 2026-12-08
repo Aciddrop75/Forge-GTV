@@ -7,8 +7,8 @@ ignore = [
     # (wss://gateway.discord.gg, a public certificate, no client certificates, no CRLs, no name constraints).
     # Everything else in the bot (Discord's HTTP API, web requests) uses the patched rustls 0.23.
     # Remove these as soon as a serenity release moves to tungstenite >= 0.24 / rustls >= 0.23.46.
-    "RUSTSEC-2026-0346", # rustls: ServerHello can downgrade later connections to classical key exchange
-    "RUSTSEC-2026-0349", # rustls: Debug impls expose session secrets (the bot never prints TLS sessions)
+    "RUSTSEC-2026-0346", # rustls: Debug impls expose session secrets (the bot never prints TLS sessions)
+    "RUSTSEC-2026-0349", # rustls: an unauthenticated ServerHello can downgrade later connections to classical key exchange
     "RUSTSEC-2026-0049", # rustls-webpki: CRL distribution point matching (no CRLs are used)
     "RUSTSEC-2026-0098", # rustls-webpki: URI name constraints
     "RUSTSEC-2026-0099", # rustls-webpki: wildcard name constraints

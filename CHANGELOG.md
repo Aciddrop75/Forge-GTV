@@ -1,5 +1,57 @@
 # Changelog
 
+## 3.9.5 — 2026-12-07
+A review for security and for up-to-date Rust, plus a rewrite of the install guides. Nothing here changes how the bot looks or
+what it does for viewers; two things behave differently and are marked **Behaviour change**.
+
+**Security**
+- **Nothing the bot posts can ping anyone.** Player, map and server names come from the game; a player called `@everyone` (or a
+  name written as a link or a `<@user>` mention) could have been turned into a real mention or a clickable link in the
+  scoreboard, the kill feed or a `/gtv` answer. Every message now carries an empty "allowed mentions" list, and the text
+  escaping also covers `[`, `]`, `(`, `)`, `<` and `@` (an `@` gets an invisible zero-width space after it). A name with a
+  backtick can no longer end a code block early.
+- **Behaviour change — the local-only admin panel checks the address it was opened with.** A web page could make its own name
+  point at `127.0.0.1` ("DNS rebinding") and then talk to a panel that trusts "it comes from this computer". While remote access is
+  off the panel now answers only to `127.0.0.1`, `localhost` and `[::1]` (any port) and refuses other names with a short message.
+  Switch remote access on in the panel (or `forge-gtv admin-access remote`) to reach it by another name or address, as before.
+- **Secrets are private from the first byte.** The configuration (Discord token, rcon passwords) and its `.bak` copy were written
+  with the default permissions and tightened afterwards. They are now created with owner-only permissions (0600), and an old or
+  planted file or link at the temporary name is removed rather than written through.
+- **The two web servers are harder to tie up.** The panel and the player are served by a small accept loop with a 15-second limit
+  for the request headers, at most 32 (panel) and 400 (player) connections at once, HTTP/1.1 only. A client that opens a
+  connection and says nothing no longer holds it forever.
+- **The player page carries a Content-Security-Policy**: its own script and the video it plays, pictures from anywhere (a clan
+  logo may live on another site), nothing else. A second line of defence should a name from the game ever reach the page
+  unescaped.
+- A line break in the spectator's name can no longer start a second console command in the video client.
+- An rcon answer is read to at most 256 KB (a real `status` is a few KB).
+- The service file written by the installer quotes folders with spaces, `%` and `$` correctly and sets `NoNewPrivileges=yes`.
+- **The admin password can be given as `FORGE_GTV_PASSWORD`** (for `install`, `reset-admin-password` and `admin-access remote`). A password
+  typed after `--password` shows in the process list and the shell history; an environment variable does not. The guides now use it.
+
+**Up to date**
+- Built and tested with Rust 1.97; the minimum is now stated in `Cargo.toml` (`rust-version = "1.89"`, needed by the new
+  dependencies). CI builds with the current stable toolchain.
+- Dependencies updated: `russh` 0.66.1 and `russh-sftp` 4.0.0, and the rest of the lock file to the newest compatible versions
+  (for example `zip` 9.9.0, `clap` 4.6.10, `hyper` 1.13.1, `rustls` 0.23.48). `hyper-util` is a direct dependency now (the accept loop above).
+- **`chrono` is gone** — it was only used to print two time stamps; they are now computed from the Unix time with a few lines in
+  `util.rs`. That also removes the "chrono is unmaintained" notice from `cargo audit`; the lock file went from 333 to 308 distinct crates.
+- GitHub Actions: `actions/checkout` v6. The upload/download-artifact actions stay at their current versions.
+- The video check in the panel no longer says the player loads hls.js from another site: it has not done that since the library
+  was bundled in the program.
+
+**Documentation**
+- `INSTALL-LINUX.md` and `INSTALL-WINDOWS.md` rewritten step by step with a check after each step, the exact words on every
+  screen, what each message means and a troubleshooting table; the Discord and network steps have diagrams. The pictures of the
+  panel and of the Linux terminal are real output of this version; the Windows terminal pictures are drawings (they are labelled).
+- Corrected statements in the guides: the name of the checksum file for each system, the minimum Linux (glibc 2.35) for the
+  installer built on GitHub, where the invite link appears (only after "Check token"), the permissions the invite asks for, and that
+  `g_logsync` is `2` for UrT 4.1/4.2 (some hosts use `1`).
+- `GITHUB-GUIDE.md`, `BUILDING.md`, `README.md` and `SECURITY.md` brought in line with the above; `THIRD-PARTY-NOTICES.md`
+  regenerated from the real dependency tree.
+- New helper scripts in `tools/` that make the guides' pictures from a real throw-away instance (`panel_shots.js`, `capture_cli.py`,
+  `term_shots.js`, `diagram_shots.js`).
+
 ## 3.9.4 — 2026-11-28
 Less lag. Where it came from, and what was done about it (the video's own anti-ghosting delay is the one lag that stays: it is
 the setting you chose, and nothing here shortens it):

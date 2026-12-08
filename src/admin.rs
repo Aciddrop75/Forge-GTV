@@ -123,7 +123,18 @@ async fn gate(State(st): St, ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Re
         return (StatusCode::FORBIDDEN, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
             "The admin panel is not available from this address. Open it on the computer the bot runs on, or ask the owner to allow remote access.").into_response();
     }
+    // While the panel is local-only, the address typed into the browser must be this computer too. A web page that
+    // makes its own name point at 127.0.0.1 ("DNS rebinding") would otherwise reach the panel through the visitor's browser.
+    if !cfg.admin.remote() && !host_header_ok(req.headers()) {
+        return (StatusCode::FORBIDDEN, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+            "Open the admin panel as http://127.0.0.1:PORT or http://localhost:PORT on the computer the bot runs on. To use another name or address, switch on remote access in the panel's settings first.").into_response();
+    }
     next.run(req).await
+}
+
+/// A request without a Host header (old HTTP/1.0 tools) is let through; a browser always sends one.
+fn host_header_ok(headers: &HeaderMap) -> bool {
+    !headers.contains_key(header::HOST) || host_is_local(headers)
 }
 
 /// What the browser may do with the panel: load only the panel's own files, never be shown inside another site's frame
@@ -233,6 +244,7 @@ async fn login(State(st): St, ConnectInfo(peer): ConnectInfo<SocketAddr>, header
 /// `Host:` must name this computer - stops a web page from reaching the first-run form by DNS rebinding.
 fn host_is_local(headers: &HeaderMap) -> bool {
     let h = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let h = h.to_ascii_lowercase();
     let name = if let Some(rest) = h.strip_prefix('[') { rest.split(']').next().unwrap_or("") } else { h.split(':').next().unwrap_or("") };
     matches!(name, "localhost" | "127.0.0.1" | "::1")
 }
@@ -1007,14 +1019,8 @@ pub fn router(app: Arc<App>) -> Router {
         .with_state(st)
 }
 
-pub async fn serve(listener: tokio::net::TcpListener, router: Router, mut stop: crate::util::StopRx) {
-    let shutdown = async move {
-        stop.sleep(Duration::from_secs(86_400 * 365)).await;
-    };
-    let svc = router.into_make_service_with_connect_info::<SocketAddr>();
-    if let Err(e) = axum::serve(listener, svc).with_graceful_shutdown(shutdown).await {
-        tracing::error!("admin panel stopped: {}", e);
-    }
+pub async fn serve(listener: tokio::net::TcpListener, router: Router, stop: crate::util::StopRx) {
+    crate::serve::serve(listener, router, stop, crate::serve::PANEL_CONNECTIONS, crate::serve::HEADER_TIMEOUT).await;
 }
 
 
@@ -1100,7 +1106,30 @@ mod tests {
         assert_eq!(c.login("correct horse").await, StatusCode::OK);
         assert_eq!(c.go("GET", "/api/state", None).await.0, StatusCode::OK);
         // the page itself is served without a session (it shows the login form)
-        let (s, _, _) = c.call("GET", "/", None, false, "x").await;
+        let (s, _, _) = c.call("GET", "/", None, false, "localhost:8787").await;
+        assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_local_only_panel_refuses_other_host_names() {
+        // DNS rebinding: the connection comes from this computer, but the browser was told a foreign name.
+        let (mut c, app, path) = client(Some("pw-pw-pw-1"), "127.0.0.1:5000");
+        for host in ["evil.example", "evil.example:8787", "127.0.0.1.evil.example", "192.168.1.5:8787", "localhost.evil.example"] {
+            let (s, _, _) = c.call("GET", "/", None, false, host).await;
+            assert_eq!(s, StatusCode::FORBIDDEN, "{}", host);
+            let (s, _, _) = c.call("POST", "/api/login", Some(json!({"password": "pw-pw-pw-1"})), true, host).await;
+            assert_eq!(s, StatusCode::FORBIDDEN, "{}", host);
+        }
+        for host in ["127.0.0.1", "127.0.0.1:8787", "localhost", "LOCALHOST:8787", "[::1]:8787"] {
+            let (s, _, _) = c.call("GET", "/", None, false, host).await;
+            assert_eq!(s, StatusCode::OK, "{}", host);
+        }
+        // with remote access switched on the panel may be reached by any name (an address list still applies)
+        let mut cfg = (*app.cfg()).clone();
+        cfg.admin.host = "0.0.0.0".into();
+        cfg.save(&path).unwrap();
+        app.set_cfg(cfg);
+        let (s, _, _) = c.call("GET", "/", None, false, "panel.example.org").await;
         assert_eq!(s, StatusCode::OK);
     }
 

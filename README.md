@@ -9,7 +9,7 @@ and a self-installing single file for Linux and Windows.
 **Step-by-step install guides (with pictures):** [`INSTALL-LINUX.md`](INSTALL-LINUX.md) (normal user or `sudo`) ·
 [`INSTALL-WINDOWS.md`](INSTALL-WINDOWS.md) (normal user or administrator) · **Putting the project on GitHub:** [`GITHUB-GUIDE.md`](GITHUB-GUIDE.md)
 
-**Owner: [TFG]Aciddrop** · Current version: **3.9.4** — download the installers from the [latest release](https://github.com/Aciddrop75/Forge-GTV/releases/latest) · what changed: [`CHANGELOG.md`](CHANGELOG.md)
+**Owner: [TFG]Aciddrop** · Current version: **3.9.5** — download the installers from the [latest release](https://github.com/Aciddrop75/Forge-GTV/releases/latest) · what changed: [`CHANGELOG.md`](CHANGELOG.md)
 
 * **An admin panel** (a web page on the machine the bot runs on) walks you through the Discord bot, adds and tests as many
   game servers as you like, sets up SFTP logins for servers on other machines, checks the video pipeline, and shows the
@@ -27,10 +27,10 @@ and a self-installing single file for Linux and Windows.
 * **Panel access you choose:** only on the machine the bot runs on (default), or from other computers with a long password and
   an optional list of allowed addresses.
 
-> **Status — please read.** Everything here was built and tested on Linux. **The Windows build could not be compiled or run
-> in the environment it was written in.** The Windows code (installer, Task Scheduler service, `gdigrab` video, the
-> `supervise` loop) is written but **untested** — see [Windows](#windows). Live Discord could not be tested either; the
-> Discord layer is exercised only through a recording stand-in. Details in [What was tested](#what-was-tested).
+> **Status — please read.** Everything here was built and tested on Linux. **The Windows build has never been run on a real
+> Windows machine** (GitHub builds the `.exe`, nobody has run it). The Windows code (installer, Task Scheduler service,
+> `gdigrab` video, the `supervise` loop) is written but **untested** — see [Windows](#windows). Live Discord could not be
+> tested either; the Discord layer is exercised only through a recording stand-in. Details in [What was tested](#what-was-tested).
 
 > **Renamed.** This project was called *UrT GTV for Discord* up to 3.1.9. If you have an old install, see
 > [Moving from "UrT GTV"](#moving-from-urt-gtv).
@@ -41,15 +41,20 @@ and a self-installing single file for Linux and Windows.
 
 ### Linux (x86-64)
 
-Download `forge-gtv-setup-<version>-linux-x86_64` from the [latest release](https://github.com/Aciddrop75/Forge-GTV/releases/latest), then:
+Needs a Linux with **glibc 2.35 or newer** (Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch; check with `ldd --version`). On an older
+one, build it yourself ([`BUILDING.md`](BUILDING.md)). Download `forge-gtv-setup-<version>-linux-x86_64` **and**
+`SHA256SUMS-linux-x86_64.txt` from the [latest release](https://github.com/Aciddrop75/Forge-GTV/releases/latest), then:
 
 ```bash
+sha256sum -c SHA256SUMS-linux-x86_64.txt            # must print "…: OK"
 chmod +x forge-gtv-setup-<version>-linux-x86_64
 ./forge-gtv-setup-<version>-linux-x86_64            # asks a few questions
 sudo ./forge-gtv-setup-<version>-linux-x86_64       # same, for a system-wide service (starts at boot)
 ```
 
-Unattended: `./forge-gtv-setup-… install --yes --service user --dir ~/forge-gtv`
+Unattended: `./forge-gtv-setup-… install --yes --service user --dir ~/forge-gtv` (set the password in the environment variable
+`FORGE_GTV_PASSWORD` rather than `--password`, which would show in the process list and your shell history).
+The full walkthrough with pictures is [`INSTALL-LINUX.md`](INSTALL-LINUX.md).
 
 It asks: install folder (default `/opt/forge-gtv` as root, `~/forge-gtv` otherwise), how to start
 (system service / user service / don't register), and the admin panel port (default 8787). Then it prints
@@ -59,8 +64,8 @@ Run it from a separate folder such as Downloads — it refuses to install into t
 
 ### Windows (x86-64)
 
-Download `forge-gtv-setup-<version>-windows-x86_64.exe` from the [latest release](https://github.com/Aciddrop75/Forge-GTV/releases/latest)
-(or build it yourself with `build-windows.bat`, see [Building](#building)), then double-click it. Choose *at start-up* (runs as SYSTEM, no video) or
+Download `forge-gtv-setup-<version>-windows-x86_64.exe` and `SHA256SUMS-windows-x86_64.txt` from the [latest release](https://github.com/Aciddrop75/Forge-GTV/releases/latest)
+(or build it yourself with `build-windows.bat`, see [Building](#building)), check the hash (see [`INSTALL-WINDOWS.md`](INSTALL-WINDOWS.md)), then double-click it. Choose *at start-up* (runs as SYSTEM, no video) or
 *when I log on* (needed for the experimental video). Run it as administrator for the start-up service.
 
 ### What the installer creates
@@ -82,8 +87,8 @@ stays in `releases/` for `forge-gtv rollback`. **Clean reinstall** moves the old
 
 ## 2 · The admin panel
 
-Open `http://127.0.0.1:8787/` **on the machine the bot runs on** and sign in with the generated password.
-By default it answers on that machine only. To reach it from your own computer, either use an SSH tunnel
+Open `http://127.0.0.1:8787/` (or `http://localhost:8787/`) **on the machine the bot runs on** and sign in with the generated password.
+By default it answers on that machine only, and only under those two names (a request that names another host is refused). To reach it from your own computer, either use an SSH tunnel
 (`ssh -L 8787:127.0.0.1:8787 you@box` — the safest way) or switch on **remote access** (*Settings → Who can open this
 panel*, or `forge-gtv admin-access remote`); see [Remote access to the panel](#remote-access-to-the-panel) and
 [Security](#security).
@@ -410,7 +415,7 @@ forge-gtv start | stop | restart | status | logs [-n N] [-f]
 forge-gtv check-config | check-servers [KEY] | check-stream [KEY] | check-gpu [--ffmpeg PATH]
 forge-gtv install-video-deps [--yes]        (Xvfb, xdotool, ffmpeg + the client's libraries on Linux; ffmpeg via winget on Windows)
 forge-gtv import-config <python config.json>
-forge-gtv reset-admin-password [--password P]
+forge-gtv reset-admin-password [--password P]      (or set FORGE_GTV_PASSWORD: a password on the command line shows in the process list)
 forge-gtv admin-access [show|local|remote] [--allow ADDR]... [--password P]     (who can open the admin panel)
 forge-gtv license [--full]        (the GNU GPL notice / the complete licence text)
 forge-gtv run [--config FILE]     (what the service runs)       forge-gtv supervise     (Windows keep-alive)
@@ -432,10 +437,20 @@ while this one uses the same token.
   sign-in). Wrong passwords are throttled **per address** (8 a minute; 40 in total), so someone guessing from elsewhere cannot
   lock you out at the bot's own computer, and each wrong password is logged with its address. Cookies are
   `HttpOnly; SameSite=Strict` (plus `Secure` behind an HTTPS proxy). Every answer carries a Content-Security-Policy, refuses
-  to be framed by another site (click-jacking), `nosniff`, `no-referrer` and `no-store`. Every changing request must carry an `X-Requested-With` header, and the
-  first-run password form only works from this computer with a `localhost`/`127.0.0.1` Host header.
+  to be framed by another site (click-jacking), `nosniff`, `no-referrer` and `no-store`. Every changing request must carry an `X-Requested-With` header. While remote access is off the panel also
+  answers only when the request's Host header is `127.0.0.1`, `localhost` or `[::1]` (this defeats DNS-rebinding: a web page
+  cannot make your browser talk to the panel under a name it controls), and the first-run password form only works from this
+  computer with such a Host header.
+* **Discord posts cannot be hijacked by game text.** Player names, map names and messages from the game are escaped before they
+  go into a Discord message (no links, no formatting tricks, no `@everyone` / role / user pings), and every message the bot
+  sends carries an empty "allowed mentions" list as a second guard.
+* **The servers have timeouts and limits.** Both web servers (panel and player) give a connection 15 seconds to send its request
+  headers, cap simultaneous connections (player 400, panel 32), speak HTTP/1.1 only, and the player sends a Content-Security-Policy.
+  The reader of the game server's answers caps what it will collect.
 * SFTP checks `known_hosts`; unknown hosts are refused until you approve them in the panel.
-* `config.json` is written atomically with a `.bak` and mode 0600.
+* `config.json` and its `.bak` are created private (mode 0600) from the first byte — never briefly world-readable — and written
+  atomically; a symbolic link planted at the path is replaced, not followed. The systemd unit sets `NoNewPrivileges=yes`, and
+  text that goes into the spectator client's startup file (the spectator name) cannot contain line breaks.
 * Remote access (`admin.host` `0.0.0.0`) exposes the panel to the network over **plain HTTP** — put it behind a VPN, an SSH
   tunnel or a reverse proxy with TLS. It needs a password of 12+ characters, can be limited to listed addresses
   (`admin.allowed_ips`), and is only switchable by someone who already knows the password (or has access to the machine:
@@ -486,6 +501,7 @@ CI: `.github/workflows/release.yml` builds and tests both on GitHub when a `v*` 
 | Video-tools installer step | unit tests with a recording runner (package names, sudo/root, unattended safety, failure handling); **real** `apt-get` run on Ubuntu 24.04 (installs, second run is a no-op); Fedora/Arch/openSUSE names and Windows `winget` **not run** |
 | Game sound *(3.9.0)* | unit tests (which source per setting and system, ffmpeg arguments, sink names, names that could be read as syntax refused, the sink list, both Windows device-list layouts, the configuration check); **real** PulseAudio on Linux: the sink is made, reused and removed; and an end-to-end run with real Xvfb + real ffmpeg + a stand-in game playing a 440 Hz tone into the sink it was given — the finished HLS segment measured about −21 dB (silence is about −91 dB). The panel's Sound setting in headless Chromium. **Not tested:** a real Urban Terror client's own sound driver, and anything on Windows |
 | Security *(3.9.0)* | HTTP tests: the panel's protective headers, per-address lock-out (someone else guessing cannot lock the owner out), an old password hash upgraded at sign-in, doctored hashes refused; the player's key moved from the link into a cookie with a redirect, `no-referrer`/`nosniff`; `cargo audit` with the reviewed exceptions; `cargo clippy` clean for the program |
+| Security review *(3.9.5)* | unit and HTTP tests: game text with Markdown, links, `@everyone` and `<@id>` mentions made harmless; the empty allowed-mentions list on every Discord message; the local-only panel refusing foreign Host names (and allowing `127.0.0.1`, `localhost`, `[::1]`); the player's Content-Security-Policy header **and** the real player page loaded in headless Chromium with no CSP violation; the hardened web server (a connection that never finishes its request is cut after the timeout, the connection cap, HTTP/1.1 only); `config.json` and `.bak` private from creation and a planted symlink not followed; the systemd unit with spaces in the path; the spectator name stripped of line breaks; `cargo audit`, `cargo clippy`, `cargo test` |
 | Admin UI | rendered in headless Chromium, all tabs (including Branding and the access card) loaded without script errors |
 | **Not tested** | live Discord (so: **the `/gtv rcon` command itself — a real Discord server, a real role, the autocomplete and the private answers —** and how the map pictures look in a real channel — Discord may scale an embedded picture down — and Discord fetching them from your public address; how two servers' posts look side by side in one channel, the new `/gtv list` and the `server:` options, the new posts, the logo/thumbnail, deleting and the 👁 line actually look in a real channel, and Discord fetching the pictures from your public address); the 👁 line with a real running video; two real UrT clients + real ffmpeg streaming together (so the CPU load and the game clients' own network ports are untested); a real UrT client's sound (its SDL sound driver into the bot's PulseAudio sink); **a real Urban Terror server answering `slap`, `kick`, `addip` and `bigtext`** (the command words follow the source of a client written for UrT 4.3.4, not a server run here); **real UrT `.pk3` map files** (only synthetic archives and pictures were used); **everything on Windows**; systemd/schtasks registration against a real init (commands are asserted via a recording runner) |
 

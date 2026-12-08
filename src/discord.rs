@@ -25,6 +25,12 @@ impl DiscordHandle {
     }
 }
 
+/// Nothing the bot posts may ping anyone: player and server names come from the game, and a name such as
+/// `@everyone` must stay plain text. An empty allow-list tells Discord to resolve no mention at all.
+fn no_mentions() -> CreateAllowedMentions {
+    CreateAllowedMentions::new()
+}
+
 fn map_err(e: serenity::Error) -> ChatError {
     if let serenity::Error::Http(HttpError::UnsuccessfulRequest(r)) = &e {
         match r.status_code.as_u16() {
@@ -129,7 +135,7 @@ pub struct DiscordChat {
 #[async_trait]
 impl Chat for DiscordChat {
     async fn send(&self, channel: u64, embed: Embed, comps: Option<Components>) -> Result<u64, ChatError> {
-        let mut m = CreateMessage::new().embed(to_create_embed(&embed));
+        let mut m = CreateMessage::new().embed(to_create_embed(&embed)).allowed_mentions(no_mentions());
         if let Some(c) = comps {
             m = m.components(to_rows(channel, &c));
         }
@@ -138,7 +144,7 @@ impl Chat for DiscordChat {
     }
 
     async fn edit(&self, channel: u64, message: u64, embed: Embed, comps: Option<Components>) -> Result<(), ChatError> {
-        let mut m = EditMessage::new().embed(to_create_embed(&embed));
+        let mut m = EditMessage::new().embed(to_create_embed(&embed)).allowed_mentions(no_mentions());
         if let Some(c) = comps {
             m = m.components(to_rows(channel, &c));
         }
@@ -337,7 +343,7 @@ impl Handler {
     }
 
     async fn reply(&self, ctx: &Context, ci: &CommandInteraction, text: &str, ephemeral: bool) {
-        let m = CreateInteractionResponseMessage::new().content(text).ephemeral(ephemeral);
+        let m = CreateInteractionResponseMessage::new().content(text).allowed_mentions(no_mentions()).ephemeral(ephemeral);
         if let Err(e) = ci.create_response(&ctx.http, CreateInteractionResponse::Message(m)).await {
             tracing::warn!("could not answer a command: {}", e);
         }
@@ -346,7 +352,7 @@ impl Handler {
     /// For slow commands: acknowledge first, then post the result as a follow-up.
     async fn deferred(&self, ctx: &Context, ci: &CommandInteraction, result: Result<String, String>) {
         let text = result.unwrap_or_else(|e| e);
-        if let Err(e) = ci.create_followup(&ctx.http, CreateInteractionResponseFollowup::new().content(text)).await {
+        if let Err(e) = ci.create_followup(&ctx.http, CreateInteractionResponseFollowup::new().content(text).allowed_mentions(no_mentions())).await {
             tracing::warn!("could not post a command result: {}", e);
         }
     }
@@ -535,7 +541,7 @@ impl Handler {
         let ComponentInteractionDataKind::StringSelect { values } = &ci.data.kind else { return };
         let msg = match (self.app.pick(chan, server.as_deref()).ok(), values.first()) {
             (Some(w), Some(name)) => CreateInteractionResponseMessage::new().embed(to_create_embed(&w.player_card(name))).ephemeral(true),
-            _ => CreateInteractionResponseMessage::new().content("That broadcast has ended.").ephemeral(true),
+            _ => CreateInteractionResponseMessage::new().content("That broadcast has ended.").allowed_mentions(no_mentions()).ephemeral(true),
         };
         let _ = ci.create_response(&ctx.http, CreateInteractionResponse::Message(msg)).await;
     }

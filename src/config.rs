@@ -629,11 +629,12 @@ impl Config {
             std::fs::create_dir_all(dir)?;
         }
         if path.exists() {
-            let _ = std::fs::copy(path, path.with_extension("json.bak"));
+            let bak = path.with_extension("json.bak");
+            let _ = std::fs::copy(path, &bak);
+            set_private(&bak);
         }
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, text)?;
-        set_private(&tmp);
+        write_private(&tmp, text.as_bytes())?;
         keep_owner(path, &tmp);
         std::fs::rename(&tmp, path).with_context(|| format!("cannot replace {}", path.display()))?;
         Ok(())
@@ -651,6 +652,24 @@ fn keep_owner(old: &Path, new: &Path) {
 }
 #[cfg(not(unix))]
 fn keep_owner(_old: &Path, _new: &Path) {}
+
+/// Create a file that only its owner can read from the very first byte (the configuration holds the Discord token and
+/// the rcon passwords, so it must never exist for a moment with the default permissions). An old leftover is removed
+/// first and the new file is created exclusively, so a planted link in a shared folder is never followed.
+pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let _ = std::fs::remove_file(path);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let mut f = o.open(path)?;
+    f.write_all(data)?;
+    f.flush()
+}
 
 #[cfg(unix)]
 pub fn set_private(path: &Path) {
@@ -883,6 +902,28 @@ pub mod tests {
     fn comment_stripping_leaves_strings_alone() {
         let t = strip_comments("{\"u\": \"http://a#b\"} # c\n");
         assert_eq!(serde_json::from_str::<serde_json::Value>(&t).unwrap()["u"], "http://a#b");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn secrets_are_never_written_with_default_permissions_or_through_a_planted_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("gtv-priv-{}", random_token(4)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim.txt");
+        std::fs::write(&victim, "keep me").unwrap();
+        let path = dir.join("config.json");
+        // someone left a link where the temporary file goes: it must be replaced, not written through
+        std::os::unix::fs::symlink(&victim, path.with_extension("json.tmp")).unwrap();
+        Config::default().save(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        // a second save keeps a private backup too, even if an older backup was world-readable
+        std::fs::write(path.with_extension("json.bak"), "old").unwrap();
+        std::fs::set_permissions(path.with_extension("json.bak"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        Config::default().save(&path).unwrap();
+        assert_eq!(std::fs::metadata(path.with_extension("json.bak")).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(unix)]

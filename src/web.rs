@@ -135,8 +135,15 @@ async fn safe_headers(req: axum::extract::Request, next: axum::middleware::Next)
     let h = resp.headers_mut();
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(PLAYER_CSP));
     resp
 }
+
+/// What the player page may load: its own script and the video it plays (the stream is handed to the video element as a
+/// `blob:`), pictures from anywhere (a clan logo may live on another site), and nothing else. A second line of defence
+/// should a name or a map title from the game ever slip into the page unescaped. Framing is left allowed so the player
+/// can be embedded in a clan site.
+const PLAYER_CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'";
 
 fn authorized(app: &App, headers: &HeaderMap) -> bool {
     let token = app.cfg().web_token();
@@ -411,13 +418,8 @@ pub async fn bind(host: &str, port: u16) -> anyhow::Result<tokio::net::TcpListen
     tokio::net::TcpListener::bind(&addr).await.map_err(|e| anyhow::anyhow!("cannot listen on {}: {}", addr, e))
 }
 
-pub async fn serve(listener: tokio::net::TcpListener, router: Router, mut stop: crate::util::StopRx) {
-    let shutdown = async move {
-        stop.sleep(std::time::Duration::from_secs(86_400 * 365)).await;
-    };
-    if let Err(e) = axum::serve(listener, router).with_graceful_shutdown(shutdown).await {
-        tracing::error!("web server stopped: {}", e);
-    }
+pub async fn serve(listener: tokio::net::TcpListener, router: Router, stop: crate::util::StopRx) {
+    crate::serve::serve(listener, router, stop, crate::serve::PLAYER_CONNECTIONS, crate::serve::HEADER_TIMEOUT).await;
 }
 
 #[cfg(test)]
@@ -480,6 +482,9 @@ mod tests {
         assert_eq!(code, 200);
         assert!(body.contains("[TFG]Aciddrop") && body.contains("10s delay"));
         assert!(head.to_lowercase().contains("referrer-policy: no-referrer"), "{}", head);
+        let csp = head.lines().find(|l| l.to_lowercase().starts_with("content-security-policy:")).unwrap_or_else(|| panic!("no CSP: {}", head)).to_lowercase();
+        assert!(csp.contains("default-src 'none'") && csp.contains("object-src 'none'") && csp.contains("media-src 'self' blob:"), "{}", csp);
+        assert!(!csp.contains("script-src 'self' 'unsafe-inline' https:") && !csp.contains("connect-src *"), "scripts and connections stay on this server: {}", csp);
         assert_eq!(get(port, "/watch/m?t=bad", None).await.0, 403);
         // the bare address: private without the key, otherwise straight to the one running stream
         let (code, _, body) = get(port, "/", None).await;

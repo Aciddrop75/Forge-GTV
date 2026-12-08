@@ -60,12 +60,42 @@ impl StopRx {
     }
 }
 
+/// Year, month, day, hour, minute, second (UTC) of a Unix time. The day count is turned into a calendar date with
+/// Howard Hinnant's `civil_from_days`, so no date library is needed for these two timestamp formats.
+fn utc_parts(unix_secs: i64) -> (i64, u32, u32, u32, u32, u32) {
+    let (days, rem) = (unix_secs.div_euclid(86_400), unix_secs.rem_euclid(86_400) as u32);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month, day, rem / 3_600, rem % 3_600 / 60, rem % 60)
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+fn iso_at(unix_secs: i64) -> String {
+    let (y, mo, d, h, mi, s) = utc_parts(unix_secs);
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.000Z", y, mo, d, h, mi, s)
+}
+
+fn stamp_at(unix_secs: i64) -> String {
+    let (y, mo, d, h, mi, s) = utc_parts(unix_secs);
+    format!("{:04}{:02}{:02}-{:02}{:02}{:02}", y, mo, d, h, mi, s)
+}
+
 pub fn utc_iso() -> String {
-    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S.000Z").to_string()
+    iso_at(unix_now())
 }
 
 pub fn utc_stamp() -> String {
-    chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string()
+    stamp_at(unix_now())
 }
 
 static SHUTTING_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -88,6 +118,24 @@ pub fn under_service() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utc_timestamps_match_known_dates() {
+        for (t, iso, stamp) in [
+            (0, "1970-01-01T00:00:00.000Z", "19700101-000000"),
+            (951_782_400, "2000-02-29T00:00:00.000Z", "20000229-000000"),
+            (1_078_012_799, "2004-02-28T23:59:59.000Z", "20040228-235959"),
+            (1_709_210_096, "2024-02-29T12:34:56.000Z", "20240229-123456"),
+            (1_796_670_060, "2026-12-07T19:01:00.000Z", "20261207-190100"),
+            (4_102_444_800, "2100-01-01T00:00:00.000Z", "21000101-000000"),
+        ] {
+            assert_eq!(iso_at(t), iso);
+            assert_eq!(stamp_at(t), stamp);
+        }
+        assert_eq!(iso_at(-1), "1969-12-31T23:59:59.000Z");
+        let now = utc_iso();
+        assert!(now.starts_with("20") && now.ends_with(".000Z") && now.len() == 24, "{}", now);
+    }
 
     #[tokio::test]
     async fn stop_wakes_sleepers() {

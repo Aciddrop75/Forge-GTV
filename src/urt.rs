@@ -27,7 +27,7 @@ macro_rules! re {
 }
 
 re!(color_re, r"(?s)\^[^\^]");
-re!(md_re, r"([\\*_~`|>])");
+re!(md_re, r"([\\*_~`|>\[\]()<])");
 re!(ts_re, r"^\d+:\d\d\s+");
 re!(kill_re, r"^Kill: (\d+) (\d+) (\d+): (.+?) killed (.+?) by (\S+)$");
 re!(hit_re, r"^Hit: (\d+) (\d+) (\d+) (\d+): .*? hit .*? in the (.+)$");
@@ -40,9 +40,16 @@ pub fn strip_colors(s: &str) -> String {
     color_re().replace_all(s, "").trim().to_string()
 }
 
-/// Escape Discord markdown.
+/// Escape Discord markdown in text that comes from the game (player names, map names, server names).
+/// Besides emphasis and code this covers `[text](url)` links and `<@id>` mentions, and an `@` is followed by an
+/// invisible zero-width space so that `@everyone` can never be read as a mention.
 pub fn esc(s: &str) -> String {
-    md_re().replace_all(s, "\\$1").into_owned()
+    md_re().replace_all(s, "\\$1").replace('@', "@\u{200B}")
+}
+
+/// A name for use inside a code block: a backtick would end the block early, so it becomes an apostrophe.
+pub fn code_safe(s: &str) -> String {
+    s.chars().map(|c| if c == '`' { '\'' } else { c }).collect()
 }
 
 pub fn gametype_name(n: i32) -> &'static str {
@@ -294,6 +301,9 @@ pub async fn query_status(host: &str, port: u16) -> Snapshot {
     }
 }
 
+/// The most an rcon answer is read to (a `status` of 64 players is about 6 KB).
+const MAX_COLLECTED: usize = 256 * 1024;
+
 /// Like `oob_request`, but keeps reading: an rcon answer longer than about 1 KB (a `status` with a full server) arrives in
 /// several "print" packets. Waits up to `first` for the first one, then until `idle` passes with nothing new (at most 4 s).
 async fn oob_collect(host: &str, port: u16, payload: &[u8], expect: &[u8], first: f64, idle: f64) -> Option<Vec<u8>> {
@@ -317,7 +327,11 @@ async fn oob_collect(host: &str, port: u16, payload: &[u8], expect: &[u8], first
             Ok(Ok(n)) => {
                 let data = &buf[..n];
                 if data.starts_with(OOB) && data[OOB.len()..].starts_with(expect) {
-                    out.get_or_insert_with(Vec::new).extend_from_slice(&data[OOB.len() + expect.len()..]);
+                    let all = out.get_or_insert_with(Vec::new);
+                    all.extend_from_slice(&data[OOB.len() + expect.len()..]);
+                    if all.len() >= MAX_COLLECTED {
+                        return out; // a real `status` is a few KB; never keep an endless stream
+                    }
                     wait = Duration::from_secs_f64(idle);
                 }
             }
@@ -579,6 +593,16 @@ mod tests {
         assert_eq!(strip_colors("^1Red^7Dog ^x"), "RedDog");
         assert_eq!(strip_colors("^^1x"), "^x");
         assert_eq!(esc("a_b*c"), "a\\_b\\*c");
+    }
+
+    #[test]
+    fn names_cannot_become_links_or_mentions() {
+        assert_eq!(esc("[free nitro](https://evil.example)"), "\\[free nitro\\]\\(https://evil.example\\)");
+        // the angle bracket is escaped and the digits no longer follow the `@` directly, so no mention can form
+        assert_eq!(esc("<@123456789>"), "\\<@\u{200B}123456789\\>");
+        assert!(!esc("@everyone").contains("@everyone"));
+        assert!(esc("@everyone").starts_with('@'));
+        assert_eq!(code_safe("a`b```c"), "a'b'''c");
     }
 
     #[test]

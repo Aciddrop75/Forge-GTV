@@ -72,7 +72,7 @@ fn is_escape(k: &str) -> bool {
 }
 
 pub fn build_boot_cfg(cfg: &SpectatorConfig) -> String {
-    let name = cfg.client_name.replace(['"', ';'], "");
+    let name = cfg.client_name.replace(['"', ';', '\n', '\r'], "");
     let mut b = format!("seta name \"{}\"\nseta cl_autoRecordDemo 0\nseta s_volume 0.6\nbind {} \"exec {}\"\n", name, CMD_KEY, CMD_CFG);
     if cfg.hide_chat {
         // show no chat lines (public or team) and no console notices on screen, so nothing typed in the game reaches the video
@@ -1279,6 +1279,10 @@ mod tests {
         c.client_name = "^3G\"T;x".into();
         let b = build_boot_cfg(&c);
         assert!(b.contains("seta name \"^3GTx\"") && b.contains("bind F9 \"exec gtv_cmd.cfg\""));
+        // a line break must not start a second console command
+        c.client_name = "GTV\nquit\r\nseta x 1".into();
+        let b = build_boot_cfg(&c);
+        assert!(b.contains("seta name \"GTVquitseta x 1\"\n") && !b.contains("\nquit"), "{}", b);
     }
 
     #[test]

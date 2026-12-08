@@ -542,7 +542,7 @@ impl Watch {
             }
             let rows: Vec<String> = plist.iter().take(20).map(|p| {
                 let kd = st.stats.get(&p.name.to_lowercase()).map(|s| format!("{}/{}", s.kills, s.deaths)).unwrap_or_else(|| "-".into());
-                let name: String = p.name.chars().take(17).collect();
+                let name: String = urt::code_safe(&p.name).chars().take(17).collect();
                 format!("{:<17} {:>3} {:>6} {:>4}ms", name, p.score, kd, p.ping)
             }).collect();
             let header = format!("{:<17} {:>3} {:>6} {:>6}", "Player", "Pts", "K/D", "Ping");

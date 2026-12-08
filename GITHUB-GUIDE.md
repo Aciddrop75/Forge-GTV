@@ -1,15 +1,18 @@
 # The Forge GTV — publishing it on GitHub (walkthrough)
 
-**Owner: [TFG]Aciddrop** · Rust edition 3.9.4 · works the same on Linux and Windows (the commands are given for both)
+**Owner: [TFG]Aciddrop** · Version 3.9.5 · works the same on Linux and Windows (the commands are given for both)
 
 > Free software under the GNU GPL v3 or later, no warranty — see the end of this guide.
 >
-> **About the pictures.** The terminal picture is the real output of the commands in step 4 run on a copy of the 3.9.4 source
-> (the name and address in it are throw-away examples). Diagrams are drawings. **There are no pictures of GitHub's own web
+> **About the pictures.** The terminal picture is the real output of the commands in step 4 run on a copy of the 3.9.5 source
+> (the name and address in it are throw-away examples and your commit number will differ; the grey "nothing printed" lines are our notes). Diagrams are drawings. **There are no pictures of GitHub's own web
 > pages in this guide**: the screens belong to GitHub and change, so the guide names the buttons in **bold** instead. A few of
 > those names were checked against GitHub's documentation (links at the end); the rest are described from how GitHub works.
 
 ![The whole publishing job in 8 steps](docs/img/dia-github-roadmap.png)
+
+> **Already on GitHub?** Skip to [Updating a repository that is already on GitHub](#updating-a-repository-that-is-already-on-github-a-new-version).
+> Steps 1–7 are for the first upload only.
 
 ## What you are going to do
 
@@ -27,7 +30,7 @@ publish the **installers** on the repository's *Releases* page. About 30 minutes
 | 7 | Settings: description, private security reports | browser | 3 min |
 | 8 | First release (installers for Linux **and** Windows) | terminal + browser | 15 min wait |
 
-**What you need:** a computer with internet, the file `forge-gtv-3.9.4-github-ready.zip` that came with this guide, and a
+**What you need:** a computer with internet, the file `forge-gtv-3.9.5-github-ready.zip` that came with this guide, and a
 GitHub account. Nothing here needs the bot to be running, and **your Discord token never goes near any of this** — it lives in
 your own `config.json`, which the project's `.gitignore` keeps out of `git`.
 
@@ -64,9 +67,9 @@ git --version
 
 ![Fresh start or keep the history](docs/img/dia-github-history.png)
 
-The project folder the bot was built in has a working history of 24 commits. **Do not publish that one** unless you really want
-it, for two reasons that are both real: early commits contain program files (installers of about 20 MB each — the history is
-about 146 MB for fewer than 100 source files), and every commit is authored "Claude", not you.
+The folder the bot was developed in has a long working history. **Do not publish that one** unless you really want it, for two
+reasons that are both real: early commits contain program files (installers of about 20 MB each, so the history is far larger than
+the roughly 100 source files need), and every commit is authored "Claude", not you.
 
 **Recommended: a fresh start.** The `github-ready` zip holds exactly the files that belong in the repository and nothing else
 (no `target/`, no installers, no history). You make one first commit under your own name. The rest of this guide does that.
@@ -75,24 +78,24 @@ about 146 MB for fewer than 100 source files), and every commit is authored "Cla
 
 ## 4. Make a clean copy and check it
 
-Put `forge-gtv-3.9.4-github-ready.zip` in your **Downloads** folder, then:
+Put `forge-gtv-3.9.5-github-ready.zip` in your **Downloads** folder, then:
 
 **Linux**
 
 ```
 cd ~/Downloads
-unzip forge-gtv-3.9.4-github-ready.zip        # creates the folder  forge-gtv
+unzip -q forge-gtv-3.9.5-github-ready.zip     # creates the folder  forge-gtv  (-q: no file list)
 cd forge-gtv
 git init -b main
 git add -A
-git status --short | wc -l                     # how many files will go in (83 for 3.9.4)
+git status --short | wc -l                     # how many files will go in (89 for 3.9.5)
 ```
 
 **Windows (PowerShell)**
 
 ```
 cd $env:USERPROFILE\Downloads
-Expand-Archive .\forge-gtv-3.9.4-github-ready.zip -DestinationPath .
+Expand-Archive .\forge-gtv-3.9.5-github-ready.zip -DestinationPath .
 cd forge-gtv
 git init -b main
 git add -A
@@ -119,7 +122,7 @@ example addresses, but a file you added yourself might not.
 Last step here: look at what git will record, then commit.
 
 ```
-git commit -m "The Forge GTV 3.9.4"
+git commit -q -m "The Forge GTV 3.9.5"        # -q: quiet (without it git lists every one of the files)
 git log --oneline
 git log -1 --format="%an <%ae>"                # must show YOUR name and the noreply address
 ```
@@ -199,22 +202,22 @@ with `v`:
 ![What a tag push does](docs/img/dia-github-release.png)
 
 ```
-git tag v3.9.4
-git push origin v3.9.4
+git tag v3.9.5
+git push origin v3.9.5
 ```
 
 Watch the **Actions** tab (workflow **release**; both jobs take roughly 10–20 minutes the first time). When both finish, the
-front page shows **Releases → v3.9.4** with these files: `forge-gtv-setup-3.9.4-linux-x86_64`,
-`forge-gtv-setup-3.9.4-windows-x86_64.exe`, the two `SHA256SUMS-…txt` files, `LICENSE` and `THIRD-PARTY-NOTICES.md`.
+front page shows **Releases → v3.9.5** with these files: `forge-gtv-setup-3.9.5-linux-x86_64`,
+`forge-gtv-setup-3.9.5-windows-x86_64.exe`, the two `SHA256SUMS-…txt` files, `LICENSE` and `THIRD-PARTY-NOTICES.md`.
 
 **Or without the command line:** open the **Actions** tab → **release** (left list) → **Run workflow**, type the tag (for example
-`v3.9.4`) in the box and press the green button. The same two builds run, and one final job creates the Release. Leave the box
+`v3.9.5`) in the box and press the green button. The same two builds run, and one final job creates the Release. Leave the box
 **empty** to only build: the two installers then appear as downloads at the bottom of the finished run and nothing is published.
 This is also how someone who **forks** your repository makes their own release from the source: they fork, open their fork's
 **Actions** tab, press the green *I understand my workflows, go ahead and enable them* button, and run **release** the same way.
 Their release appears on their fork's front page. See `BUILDING.md` for compiling on your own computer.
 
-Then press the pencil on the release and paste the `3.9.4` section of `CHANGELOG.md` as its description. **Say in it that the
+Then press the pencil on the release and paste the `3.9.5` section of `CHANGELOG.md` as its description. **Say in it that the
 Windows installer is untested**, as the README does.
 
 Things to know before you do this:
@@ -223,13 +226,13 @@ Things to know before you do this:
   red part of the log and send it to whoever maintains the project (or to Claude). A Windows *test* that fails is shown as a warning
   but does not stop the `.exe` from being published.
 * **Which Linux?** The release job builds on GitHub's Ubuntu 22.04, so its Linux installer needs a distribution about that new
-  (glibc 2.35 or later: Ubuntu 22.04+, Debian 12+, Fedora 36+). The file in the zip you installed from was built with
-  `tools/release.sh` and runs on much older systems (glibc 2.17). If you want that wider file on the Releases page, press
-  **Edit** on the release and upload it by hand, or leave the CI file out of the instructions you give people.
+  (glibc 2.35 or later: Ubuntu 22.04+, Debian 12+, Fedora 36+) — the install guide says so. `tools/release.sh` can build a file for
+  much older systems (glibc 2.17) when `cargo-zigbuild` and `ziglang` are installed; if you make one, press **Edit** on the release
+  and upload it by hand next to the CI file.
 * **Private repository?** GitHub gives private repositories a monthly allowance of Actions minutes, and Windows minutes count
   double. A few release builds fit in the free allowance; check your plan under **Settings → Billing**. Public repositories are
   not limited this way.
-* A tag cannot be reused. To redo a release: delete the release and the tag on GitHub (`git push origin :refs/tags/v3.9.4`),
+* A tag cannot be reused. To redo a release: delete the release and the tag on GitHub (`git push origin :refs/tags/v3.9.5`),
   fix, and tag again.
 * Every new version after this: change `version` in `Cargo.toml`, add the entry to `CHANGELOG.md`, commit, push, then
   `git tag vX.Y.Z` and `git push origin vX.Y.Z`.
@@ -264,7 +267,7 @@ that commit, and its file names come from that `version` line. When the *ci* run
 
 ## Keeping the old history (optional)
 
-Only do this if you want those 24 commits. `git filter-repo` rewrites history and insists on a **fresh clone**, so make one
+Only do this if you want the old commits. `git filter-repo` rewrites history and insists on a **fresh clone**, so make one
 from the project folder (the one that contains `.git`) and leave the original untouched:
 
 ```
@@ -296,16 +299,16 @@ guide.*
 | The release job fails with **403** at *Attach to the release* | the token was read-only | the workflow already asks for write access; if you changed it, keep `permissions: contents: write`; on an organisation check **Settings → Actions → General → Workflow permissions** |
 | Actions tab shows nothing / "workflows disabled" | a fork, or Actions switched off | **Settings → Actions → General → Allow all actions** |
 | `file … exceeds GitHub's file size limit of 100 MB` | the old history with large program files was pushed | start fresh (step 3) or run the `filter-repo` command above |
-| The **windows** CI job is red | expected until the Windows code has been tried | open it, read the first error, send it on; it does not block anything |
+| The **windows** CI job is red | the Windows code has never been run on Windows | open it, read the first error, send it on; it does not block anything |
 
 ## What was and was not tested
 
 | Part | Status |
 |---|---|
-| Making the clean copy from the zip, `git init`, `git add`, both safety checks, the commit and the author check | **run** on Linux with the real 3.9.4 files (the picture above is that output) |
-| Pushing the branch and a `v…` tag to a repository | **run** against a local stand-in repository only; **not** against github.com |
-| The two workflow files | parsed as valid YAML; the permission fix is based on GitHub's documented default (new personal repositories start with a read-only token); **never run on GitHub** |
-| Every GitHub web page, button name and setting | **not run** — no GitHub account was available; two of the settings paths were read from GitHub's documentation, the rest are from knowledge of the site and may have moved |
+| Making the clean copy from the zip, `git init`, `git add`, both safety checks, the commit and the author check | **run** on Linux with the real 3.9.5 files (the picture above is that output) |
+| Pushing the branch to github.com, the **ci** workflow and the **release** workflow (version 3.9.4 was published this way, with both installers) | **run** on GitHub by the project owner's repository |
+| The Windows installer that the release workflow builds | compiled on GitHub; **never run** on a Windows computer |
+| Every GitHub web page, button name and setting | **not checked page by page** — GitHub's screens change; two of the settings paths were read from GitHub's documentation, the rest are from knowledge of the site and may have moved |
 | The PowerShell commands, Git for Windows, Credential Manager | **not run** on Windows |
 | `filter-repo` | **not run** |
 

@@ -19,6 +19,7 @@ mod hls;
 mod install;
 mod logbuf;
 mod runtime;
+mod serve;
 mod spectator;
 mod urt;
 mod util;
@@ -60,8 +61,9 @@ enum Cmd {
         yes: bool,
         #[arg(long)]
         admin_port: Option<u16>,
-        /// Admin password (default: a random one is generated and shown once)
-        #[arg(long)]
+        /// Admin password (default: a random one is generated and shown once). A password typed on the command line shows in the
+        /// process list and the shell history: set FORGE_GTV_PASSWORD instead, or leave it out.
+        #[arg(long, env = "FORGE_GTV_PASSWORD", hide_env_values = true)]
         password: Option<String>,
         /// Show what would happen, change nothing
         #[arg(long)]
@@ -149,7 +151,9 @@ enum Cmd {
     ResetAdminPassword {
         #[arg(long)]
         config: Option<PathBuf>,
-        #[arg(long)]
+        /// The new password (default: a random one is made and shown once). Prefer the FORGE_GTV_PASSWORD environment variable:
+        /// a password typed on the command line shows in the process list and the shell history.
+        #[arg(long, env = "FORGE_GTV_PASSWORD", hide_env_values = true)]
         password: Option<String>,
     },
     /// Show or change who can open the admin panel: only this computer (local) or other computers too (remote)
@@ -161,8 +165,8 @@ enum Cmd {
         /// With remote: only these addresses / ranges may open the panel (repeat the option), e.g. --allow 203.0.113.7 --allow 10.0.0.0/8
         #[arg(long)]
         allow: Vec<String>,
-        /// With remote: the new admin password (at least 12 characters; default: a random one is made and shown once)
-        #[arg(long)]
+        /// With remote: the new admin password (at least 12 characters; default: a random one is made and shown once; or set FORGE_GTV_PASSWORD)
+        #[arg(long, env = "FORGE_GTV_PASSWORD", hide_env_values = true)]
         password: Option<String>,
     },
     /// Keep `run` alive and restart it when the panel asks (used by the Windows task)
