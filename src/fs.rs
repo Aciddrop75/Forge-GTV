@@ -63,9 +63,10 @@ pub trait Fs: Send + Sync {
     async fn write_bytes(&self, path: &str, data: &[u8]) -> Result<()>;
     async fn remove(&self, path: &str) -> Result<()>;
     /// How often a followed file is looked at (seconds). A file on this machine costs next to nothing to check; a file
-    /// on another machine costs a network round trip each time.
+    /// on another machine (usually the game server's own) costs SFTP round trips each time, so it is looked at once a
+    /// second: the live feed is redrawn at most every 1.5 s, so looking more often only adds traffic.
     fn poll_secs(&self) -> f64 {
-        0.5
+        1.0
     }
     /// List a folder for the admin panel's file picker. An empty path means "the login's home folder".
     async fn list_dir(&self, _path: &str) -> Result<Listing> {
@@ -614,10 +615,12 @@ pub async fn tail_file<F: FnMut(String) + Send>(fs: Arc<dyn Fs>, path: String, m
             let p = if size < p { 0 } else { p }; // truncated / rotated
             pos = Some(p);
             if size > p {
-                let chunk = fs.read_from(&path, p, MAX_CHUNK).await?;
+                // ask for exactly what was added: over SFTP, asking for more costs one more round trip to find the end
+                let want = usize::try_from(size - p).unwrap_or(MAX_CHUNK).min(MAX_CHUNK);
+                let chunk = fs.read_from(&path, p, want).await?;
                 if let Some(nl) = chunk.iter().rposition(|b| *b == b'\n') {
                     pos = Some(p + nl as u64 + 1);
-                    more = chunk.len() >= MAX_CHUNK; // (only when it moved on: a line with no end must not make this spin)
+                    more = want >= MAX_CHUNK && chunk.len() >= MAX_CHUNK; // (only when it moved on: a line with no end must not make this spin)
                     for ln in String::from_utf8_lossy(&chunk[..nl]).lines() {
                         on_line(ln.to_string());
                     }

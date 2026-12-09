@@ -303,7 +303,7 @@ function tieRconSwitch(pw, sw) {
   pw.addEventListener("input", sync); sync();
 }
 function serverForm(ed) {
-  const s = ed.isNew ? { name: "", host: "", port: 27960, rcon_password: "", log_path: "", archive_dir: "", poll_interval: 1, relay_chat: false, show_joins: true, spectator: null } : JSON.parse(JSON.stringify(S.config.servers[ed.key]));
+  const s = ed.isNew ? { name: "", host: "", port: 27960, rcon_password: "", log_path: "", archive_dir: "", poll_interval: 2, idle_poll_interval: 5, relay_chat: false, show_joins: true, spectator: null } : JSON.parse(JSON.stringify(S.config.servers[ed.key]));
   const fsNames = Object.keys(S.config.filesystems);
   const key = text(ed.key, { disabled: !ed.isNew, placeholder: "e.g. ctf  (letters, digits, - _)" }), name = text(s.name), host = text(s.host, { placeholder: "IP or hostname of the game server" }), port = num(s.port, { min: 1, max: 65535 });
   let mode = !s.log_path ? "none" : /^[A-Za-z][\w-]+:\//.test(s.log_path) ? "sftp" : "local";
@@ -332,7 +332,7 @@ function serverForm(ed) {
   modeSel.addEventListener("change", drawLog); drawLog();
   const rcon = text(s.rcon_password, { type: "password" }), relay = check(s.relay_chat, "Relay Discord chat into the game (needs rcon password)"), rcmd = check(s.rcon_commands && !!s.rcon_password, "Let the Discord server-admin role run rcon commands here: cyclemap, slap, kick, bigtext, ban (needs the rcon password; the role is chosen in Settings)"), joins = check(s.show_joins, "Show joins/leaves in the feed");
   tieRconSwitch(rcon, rcmd);
-  const lvdir = text(s.levelshot_dir || "", { placeholder: "optional — e.g. /home/urt/UrbanTerror43/q3ut4" }), arch = text(s.archive_dir, { placeholder: "optional — folder for match summaries (JSON)" }), poll = num(s.poll_interval, { min: 1, step: 0.5 });
+  const lvdir = text(s.levelshot_dir || "", { placeholder: "optional — e.g. /home/urt/UrbanTerror43/q3ut4" }), arch = text(s.archive_dir, { placeholder: "optional — folder for match summaries (JSON)" }), poll = num(s.poll_interval, { min: 1, step: 0.5 }), idlePoll = num(s.idle_poll_interval || 5, { min: 1, step: 0.5 });
   const sp = s.spectator, wantVideo = check(!!sp, "Enable spectator video for this server");
   const spd = Object.assign({ client_binary: "", base_path: "", output: "hls", rtmp_url: "", web_port: 0, public_url: "", width: 1280, height: 720, fps: 30, video_kbps: 3000, client_name: "^3GTV", audio: "silent", director: true, work_dir: "./stream", encoder: "cpu" }, sp || {});
   const spBox = h("div"), spf = {};
@@ -406,7 +406,7 @@ function serverForm(ed) {
   wantVideo.addEventListener("change", drawVideo); drawVideo();
   const results = h("div");
   const collect = () => {
-    const o = Object.assign({}, s, { name: name.value.trim(), host: host.value.trim(), port: +port.value, rcon_password: rcon.value, archive_dir: arch.value.trim(), levelshot_dir: lvdir.value.trim(), poll_interval: +poll.value,
+    const o = Object.assign({}, s, { name: name.value.trim(), host: host.value.trim(), port: +port.value, rcon_password: rcon.value, archive_dir: arch.value.trim(), levelshot_dir: lvdir.value.trim(), poll_interval: +poll.value, idle_poll_interval: +idlePoll.value,
       relay_chat: relay.querySelector("input").checked, rcon_commands: rcmd.querySelector("input").checked && rcon.value.trim() !== "", show_joins: joins.querySelector("input").checked });
     const sfn = fsSel.value === NEW ? ssh.f.name.value.trim() : fsSel.value;
     o.log_path = modeSel.value === "local" ? lp.value.trim() : modeSel.value === "sftp" ? sfn + ":" + rp.value.trim() : "";
@@ -421,7 +421,7 @@ function serverForm(ed) {
     h("div", { class: "row" }, field("Key", key, "A short id used in /gtv start"), field("Display name", name)),
     h("div", { class: "row" }, field("Host", host), field("Game port (UDP)", port)),
     h("h3", {}, "Live kill feed (games.log)"), field("Where is games.log?", modeSel), logBox,
-    h("details", {}, h("summary", {}, "More options"), h("div", { class: "row" }, field("rcon password", rcon), field("Poll interval (s)", poll), field("Match summaries folder", arch)), h("div", { class: "row" }, field("Map pictures folder", withBrowse(lvdir, () => { const bp = spf.base_path ? spf.base_path.value.trim() : ""; browseDialog({ title: "Choose the folder with the map pictures (<map>.jpg files or .pk3 files)", kind: "dir", source: () => ({ local: true }), start: lvdir.value.trim() || (bp ? bp.replace(/[\\/]+$/, "") + sepOf(bp) + "q3ut4" : ""), hint: picHint, onPick: p => { lvdir.value = p; } }); }), "Optional. Browse to the folder with the maps' .pk3 files (usually the q3ut4 folder of Urban Terror) or with <map>.jpg files. Empty = the UrT folder of this server's video. The bot must be running on the machine that holds the folder.")), relay, rcmd, joins),
+    h("details", {}, h("summary", {}, "More options"), h("div", { class: "row" }, field("rcon password", rcon), field("Poll interval (s)", poll), field("Poll interval when empty (s)", idlePoll), field("Match summaries folder", arch)), h("div", { class: "row" }, field("Map pictures folder", withBrowse(lvdir, () => { const bp = spf.base_path ? spf.base_path.value.trim() : ""; browseDialog({ title: "Choose the folder with the map pictures (<map>.jpg files or .pk3 files)", kind: "dir", source: () => ({ local: true }), start: lvdir.value.trim() || (bp ? bp.replace(/[\\/]+$/, "") + sepOf(bp) + "q3ut4" : ""), hint: picHint, onPick: p => { lvdir.value = p; } }); }), "Optional. Browse to the folder with the maps' .pk3 files (usually the q3ut4 folder of Urban Terror) or with <map>.jpg files. Empty = the UrT folder of this server's video. The bot must be running on the machine that holds the folder.")), relay, rcmd, joins),
     h("h3", {}, "Spectator video"), wantVideo, spBox,
     h("div", { class: "acts", style: "margin-top:14px" },
       h("button", { class: "b sec", onclick: e => act(e.target, async () => { const r = await api("POST", "/api/servers/" + (key.value || "x") + "/test", collect()); renderChecks(results, r); }) }, "Test connection"),
