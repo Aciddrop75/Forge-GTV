@@ -301,6 +301,46 @@ pub async fn query_status(host: &str, port: u16) -> Snapshot {
     }
 }
 
+/// The newest status answer per server, shared by everything in the bot that asks for it.
+type StatusSlot = std::sync::Arc<tokio::sync::Mutex<Option<(Snapshot, std::time::Instant)>>>;
+
+type StatusCache = std::sync::Mutex<HashMap<(String, u16), StatusSlot>>;
+
+fn status_cache() -> &'static StatusCache {
+    static C: OnceLock<StatusCache> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// `query_status`, but shared: an answer younger than `max_age` is reused, and callers that ask at the same moment wait
+/// for the one query already on its way instead of sending their own. Several Discord channels can follow the same game
+/// server (and `/gtv rcon` player suggestions ask on every key press); without this each of them sent its own
+/// `getstatus` packets to the server.
+pub async fn query_status_shared(host: &str, port: u16, max_age: Duration) -> Snapshot {
+    let slot = status_cache().lock().unwrap().entry((host.to_string(), port)).or_default().clone();
+    let mut held = slot.lock().await;
+    if let Some((snap, at)) = held.as_ref()
+        && at.elapsed() < max_age {
+            return snap.clone();
+    }
+    let snap = query_status(host, port).await;
+    *held = Some((snap.clone(), std::time::Instant::now()));
+    snap
+}
+
+/// How long to wait before the next status query. `interval` while people play; `idle` (longer) while the server is
+/// empty, since nothing on the scoreboard can change then; and while the server does not answer, a wait that doubles
+/// with each failed query in a row, up to `OFFLINE_MAX_WAIT`, so a server that is down or restarting is not sent a
+/// query every second.
+pub const OFFLINE_MAX_WAIT: f64 = 20.0;
+
+pub fn next_poll_wait(interval: f64, idle: f64, snap: &Snapshot, failed_in_a_row: u32) -> f64 {
+    if !snap.online {
+        let factor = 2f64.powi(failed_in_a_row.saturating_sub(1).min(5) as i32);
+        return (interval * factor).min(OFFLINE_MAX_WAIT.max(interval));
+    }
+    if snap.players.is_empty() { idle.max(interval) } else { interval }
+}
+
 /// The most an rcon answer is read to (a `status` of 64 players is about 6 KB).
 const MAX_COLLECTED: usize = 256 * 1024;
 
@@ -626,6 +666,54 @@ mod tests {
         assert_eq!(s.players.len(), 2);
         assert_eq!(s.players[0], Player { name: "Alice".into(), score: 5, ping: 40 });
         assert_eq!(s.players[1].score, -1);
+    }
+
+    #[test]
+    fn polling_slows_down_when_the_server_is_empty_or_not_answering() {
+        let up = |n: usize| Snapshot { online: true, players: vec![Player { name: "a".into(), score: 0, ping: 50 }; n], ..Default::default() };
+        let down = Snapshot::default();
+        assert_eq!(next_poll_wait(2.0, 5.0, &up(3), 0), 2.0);
+        assert_eq!(next_poll_wait(2.0, 5.0, &up(0), 0), 5.0);
+        assert_eq!(next_poll_wait(2.0, 1.0, &up(0), 0), 2.0); // never quicker than while people play
+        // the first miss is retried at the normal pace (a single lost packet), then the wait doubles up to the limit
+        let waits: Vec<f64> = (1..=7).map(|n| next_poll_wait(2.0, 5.0, &down, n)).collect();
+        assert_eq!(waits, vec![2.0, 4.0, 8.0, 16.0, 20.0, 20.0, 20.0]);
+        assert_eq!(next_poll_wait(30.0, 30.0, &down, 9), 30.0); // a slow interval chosen by the owner is kept
+    }
+
+    #[tokio::test]
+    async fn callers_of_the_shared_status_query_share_one_packet() {
+        let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let port = sock.local_addr().unwrap().port();
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 2048];
+            while let Ok((_, from)) = sock.recv_from(&mut buf).await {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(50)).await; // the answer takes a moment, as over a network
+                let _ = sock.send_to(b"\xff\xff\xff\xffstatusResponse\n\\mapname\\ut4_casa\n1 20 \"Ann\"\n", from).await;
+            }
+        });
+        let age = Duration::from_secs(5);
+        // four at the same moment (several channels, a key press): one query
+        let all = futures_join4(
+            query_status_shared("127.0.0.1", port, age), query_status_shared("127.0.0.1", port, age),
+            query_status_shared("127.0.0.1", port, age), query_status_shared("127.0.0.1", port, age),
+        ).await;
+        assert!(all.iter().all(|s| s.online && s.mapname == "ut4_casa" && s.players.len() == 1));
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // a recent answer is reused; an answer older than asked for is not
+        query_status_shared("127.0.0.1", port, age).await;
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        query_status_shared("127.0.0.1", port, Duration::from_millis(10)).await;
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    async fn futures_join4<F: std::future::Future<Output = Snapshot>>(a: F, b: F, c: F, d: F) -> Vec<Snapshot> {
+        let (a, b, c, d) = tokio::join!(a, b, c, d);
+        vec![a, b, c, d]
     }
 
     #[test]

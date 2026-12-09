@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+Less network traffic to the game server and to Discord, so the bot never adds load or packet loss to a busy server. Nothing
+viewers see changes, apart from two small things marked **Behaviour change**.
+
+**Game server**
+- **One status query per server, however many channels follow it.** Every broadcast asked the server for its status on its
+  own, so a server shown in two channels got twice the `getstatus` packets; `/gtv rcon` player suggestions sent one more at
+  every key press. A recent answer is now shared, and callers asking at the same moment wait for the one query on its way.
+- **Behaviour change — new servers are asked every 2 s instead of every second** (`poll_interval`, default 2). The scoreboard
+  is redrawn at most every 4 s, so the extra answers were never shown. Existing servers keep the interval in their settings;
+  set it to 2 in the panel to get the saving.
+- **An empty server is asked every 5 s** (new setting `idle_poll_interval`, "Poll interval when empty" in the panel).
+- **A server that does not answer is asked less and less often** (2, 4, 8, 16 s, then every 20 s) instead of every second, so a
+  server that is down or restarting is not kept busy by the bot. The first miss is retried at the normal pace.
+- **The spectator video's game client sends fewer packets**: 15 a second (`cl_maxpackets 15`) with no duplicates
+  (`cl_packetdup 0`) instead of one per frame plus a copy. It only watches, so the picture is the same; both can be changed in
+  `extra_client_args`.
+- **A `games.log` on another machine (SFTP) is looked at once a second instead of twice**, and only the new bytes are asked
+  for, which saves a round trip per read.
+
+**Discord**
+- **Behaviour change — a scoreboard where only the pings changed is not sent again at once**; it waits for the regular refresh,
+  which is now every 30 s (was 20 s). Scores, players, the map and everything else still show within 4 s. Before, any player
+  on the server meant an edit every 4 s, since pings move on every query.
+
 ## 3.9.5 — 2026-12-07
 A review for security and for up-to-date Rust, plus a rewrite of the install guides. Nothing here changes how the bot looks or
 what it does for viewers; two things behave differently and are marked **Behaviour change**.

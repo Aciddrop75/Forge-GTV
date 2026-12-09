@@ -423,8 +423,10 @@ impl Handler {
                 }
             } else if focus.name == "player"
                 && let Ok((_, server)) = rcon_pick_server(&cfg, given.as_deref()) {
-                    // the public status query (no password): names only, answered within Discord's 3-second limit
-                    let snap = tokio::time::timeout(std::time::Duration::from_millis(2200), crate::urt::query_status(&server.host, server.port)).await;
+                    // the public status query (no password): names only, answered within Discord's 3-second limit. Discord asks
+                    // again at every key press, so a recent answer (the scoreboard's own, or the one for the last key) is reused.
+                    let ask = crate::urt::query_status_shared(&server.host, server.port, std::time::Duration::from_secs(5));
+                    let snap = tokio::time::timeout(std::time::Duration::from_millis(2200), ask).await;
                     for p in snap.map(|s| s.players).unwrap_or_default().into_iter().filter(|p| p.name.to_lowercase().contains(&cur)).take(25) {
                         let n: String = p.name.chars().take(60).collect();
                         resp = resp.add_string_choice(n.clone(), n);

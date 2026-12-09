@@ -99,6 +99,11 @@ pub fn build_client_argv(cfg: &SpectatorConfig, host: &str, port: u16, home: &st
         // the client's own console log, written line by line (logfile 2), so the reason it could not join survives a
         // restart; what it prints to stdout is buffered and lost when it is stopped
         s("+set"), s("logfile"), s("2"),
+        // the camera only watches: it needs no quick or duplicated movement packets, so it sends the server the fewest
+        // the game allows (15 a second instead of one per frame, without a copy of the previous one in each). What the
+        // server sends it, and so the picture, is unchanged. `extra_client_args` comes later and can set others.
+        s("+set"), s("cl_maxpackets"), s("15"),
+        s("+set"), s("cl_packetdup"), s("0"),
     ];
     if platform == Platform::Windows {
         // pin the window to the top-left corner so the desktop capture frames it exactly
@@ -1255,6 +1260,7 @@ mod tests {
     fn the_client_writes_its_console_log_line_by_line() {
         let a = build_client_argv(&cfg(), "h", 1, "/w/home", Platform::Linux).join(" ");
         assert!(a.contains("+set logfile 2"), "{}", a);
+        assert!(a.contains("+set cl_maxpackets 15 +set cl_packetdup 0"), "{}", a);
     }
 
     #[test]

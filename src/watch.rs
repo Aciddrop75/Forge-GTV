@@ -27,8 +27,10 @@ pub const FEED_LINES: usize = 14;
 /// channel, and both posts share that, so these two add up to a little under one edit per second.
 pub const BOARD_EVERY: f64 = 4.0;
 pub const FEED_EVERY: f64 = 1.5;
-/// A scoreboard that has not changed is still sent this often (its time stamp shows the board is alive).
-pub const BOARD_REFRESH: f64 = 20.0;
+/// A scoreboard that has not changed is still sent this often (its time stamp shows the board is alive). A change in
+/// pings alone waits for this too: pings move a little on every query, and redrawing for them alone meant an edit at
+/// every chance whenever anyone was playing.
+pub const BOARD_REFRESH: f64 = 30.0;
 /// How often events whose delay has run out are applied, and how often the posts are looked at.
 const FLUSH_EVERY: f64 = 0.2;
 const DISPLAY_EVERY: f64 = 0.25;
@@ -348,8 +350,14 @@ impl Watch {
 
     async fn poll_loop(self: Arc<Self>, mut stop: StopRx) {
         let mut prev: Option<Snapshot> = None;
+        let mut failed_in_a_row = 0u32;
+        let interval = self.cfg.poll_interval.max(1.0);
+        // another channel following the same server may have just asked: its answer is used instead of a new query
+        let max_age = std::time::Duration::from_secs_f64(interval * 0.9);
         while !stop.is_stopped() {
-            let snap = urt::query_status(&self.cfg.host, self.cfg.port).await;
+            let snap = urt::query_status_shared(&self.cfg.host, self.cfg.port, max_age).await;
+            failed_in_a_row = if snap.online { 0 } else { failed_in_a_row + 1 };
+            let wait = urt::next_poll_wait(interval, self.cfg.idle_poll_interval, &snap, failed_in_a_row);
             if let Some(s) = self.streamer() {
                 s.observe(&snap);
                 if !self.hide.is_empty() {
@@ -379,7 +387,7 @@ impl Watch {
                     }
             }
             prev = Some(snap);
-            if stop.sleep_secs(self.cfg.poll_interval).await {
+            if stop.sleep_secs(wait).await {
                 return;
             }
         }
@@ -481,11 +489,16 @@ impl Watch {
     // ---- rendering ----
 
     pub fn build_board(&self, now: f64) -> (Embed, Vec<String>) {
-        let (e, names) = self.board_inner(now);
+        let (e, names) = self.board_inner(now, true);
         (self.live().brand(e), names)
     }
 
-    fn board_inner(&self, now: f64) -> (Embed, Vec<String>) {
+    /// The scoreboard as it would look without the ping column: what decides whether it changed enough to send again.
+    fn board_without_pings(&self, now: f64) -> Embed {
+        self.live().brand(self.board_inner(now, false).0)
+    }
+
+    fn board_inner(&self, now: f64, pings: bool) -> (Embed, Vec<String>) {
         let live = self.live();
         let st = self.st.lock().unwrap();
         let delay = self.delay();
@@ -543,7 +556,7 @@ impl Watch {
             let rows: Vec<String> = plist.iter().take(20).map(|p| {
                 let kd = st.stats.get(&p.name.to_lowercase()).map(|s| format!("{}/{}", s.kills, s.deaths)).unwrap_or_else(|| "-".into());
                 let name: String = urt::code_safe(&p.name).chars().take(17).collect();
-                format!("{:<17} {:>3} {:>6} {:>4}ms", name, p.score, kd, p.ping)
+                if pings { format!("{:<17} {:>3} {:>6} {:>4}ms", name, p.score, kd, p.ping) } else { format!("{:<17} {:>3} {:>6}", name, p.score, kd) }
             }).collect();
             let header = format!("{:<17} {:>3} {:>6} {:>6}", "Player", "Pts", "K/D", "Ping");
             emb = emb.field(label, format!("```\n{}\n{}\n```", header, rows.join("\n")), false);
@@ -715,9 +728,11 @@ impl Watch {
         }
     }
 
-    /// Redraw the scoreboard, unless it looks exactly like what is already on Discord (it is still sent now and then).
+    /// Redraw the scoreboard, unless it looks like what is already on Discord apart from the pings (it is still sent now
+    /// and then, which also brings the pings up to date).
     async fn draw_board(&self, now: f64) {
         let (emb, names) = self.build_board(now);
+        let key = self.board_without_pings(now);
         {
             let mut st = self.st.lock().unwrap();
             st.names = names.clone();
@@ -734,7 +749,7 @@ impl Watch {
         let comps = self.components(&names);
         let unchanged = {
             let st = self.st.lock().unwrap();
-            now - st.board_sent_at < BOARD_REFRESH && st.board_sent.as_ref().is_some_and(|(e, c)| *e == emb && *c == comps)
+            now - st.board_sent_at < BOARD_REFRESH && st.board_sent.as_ref().is_some_and(|(e, c)| *e == key && *c == comps)
         };
         if unchanged {
             return;
@@ -742,7 +757,7 @@ impl Watch {
         // a refused update leaves the old record in place, so it is tried again at the next round
         if self.edit(true, emb.clone(), Some(comps.clone())).await {
             let mut st = self.st.lock().unwrap();
-            st.board_sent = Some((emb, comps));
+            st.board_sent = Some((key, comps));
             st.board_sent_at = now;
         }
     }
@@ -1120,6 +1135,36 @@ pub mod tests {
         let _ = std::fs::remove_dir_all(dir);
         println!("scoreboard edits in 7 s with nothing changing: {}", board_edits);
         assert!(board_edits <= 1, "{} scoreboard edits for an unchanged board", board_edits);
+    }
+
+    /// Pings move a little on every status query; a scoreboard where only they changed waits for the regular refresh
+    /// instead of being sent again at once, while any other change (a score, a player) still goes out straight away.
+    #[tokio::test]
+    async fn a_change_in_pings_alone_waits_for_the_refresh() {
+        let (w, rec) = watch_with(server(), 0);
+        let board_edits = || rec.edits.lock().unwrap().iter().filter(|e| e.1 == 100).count();
+        let push = |ts: f64, score: i64, ping: i64| {
+            let mut s = snap(ts, &[("Alice", score)], None, None);
+            s.players[0].ping = ping;
+            w.st.lock().unwrap().snaps.push_back(s);
+        };
+        w.st.lock().unwrap().board_id = Some(100);
+        push(50.0, 3, 30);
+        w.draw_board(60.0).await;
+        assert_eq!(board_edits(), 1);
+        push(61.0, 3, 80); // pings only
+        w.draw_board(64.0).await;
+        assert_eq!(board_edits(), 1);
+        push(62.0, 4, 80); // a score
+        w.draw_board(68.0).await;
+        assert_eq!(board_edits(), 2);
+        push(70.0, 4, 120); // pings only, then the refresh is due: the new pings are shown
+        w.draw_board(72.0).await;
+        assert_eq!(board_edits(), 2);
+        w.draw_board(68.0 + BOARD_REFRESH).await;
+        assert_eq!(board_edits(), 3);
+        let last = rec.edits.lock().unwrap().last().unwrap().2.clone();
+        assert!(last.fields.iter().any(|f| f.value.contains("120ms")), "{:?}", last.fields);
     }
 
     /// Developer tool, not a test: write what four broadcasts in one channel would post (the real scoreboard and feed

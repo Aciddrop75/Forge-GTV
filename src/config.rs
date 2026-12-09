@@ -294,7 +294,11 @@ pub struct ServerConfig {
     pub log_path: String,
     /// Where finished-match summaries (JSON) are written; local dir or "fs:/dir".
     pub archive_dir: String,
+    /// Seconds between status queries (`getstatus`) to the game server while people play. The scoreboard is redrawn at
+    /// most every few seconds, so asking more often than every 2 s only adds packets.
     pub poll_interval: f64,
+    /// Seconds between status queries while the server is empty (never less than `poll_interval`).
+    pub idle_poll_interval: f64,
     pub relay_chat: bool,
     pub show_joins: bool,
     /// Let members of the Discord admin role (`discord.rcon_roles`) run `/gtv rcon` commands on this server. Only ever
@@ -311,7 +315,7 @@ impl Default for ServerConfig {
         ServerConfig {
             key: String::new(), name: String::new(), host: String::new(), port: 27960,
             rcon_password: String::new(), log_path: String::new(), archive_dir: String::new(),
-            poll_interval: 1.0, relay_chat: false, show_joins: true, rcon_commands: false, levelshot_dir: String::new(), spectator: None,
+            poll_interval: 2.0, idle_poll_interval: 5.0, relay_chat: false, show_joins: true, rcon_commands: false, levelshot_dir: String::new(), spectator: None,
         }
     }
 }
@@ -416,8 +420,11 @@ impl Config {
     pub fn fix_keys(&mut self) {
         for (k, s) in self.servers.iter_mut() {
             s.key = k.clone();
-            if s.poll_interval < 1.0 {
+            if s.poll_interval.is_nan() || s.poll_interval < 1.0 {
                 s.poll_interval = 1.0;
+            }
+            if s.idle_poll_interval.is_nan() || s.idle_poll_interval < s.poll_interval {
+                s.idle_poll_interval = s.poll_interval;
             }
         }
     }
@@ -886,6 +893,10 @@ pub mod tests {
         assert_eq!(c.servers.keys().collect::<Vec<_>>(), vec!["main", "second"]); // order preserved
         assert_eq!(c.servers["main"].key, "main");
         assert_eq!(c.servers["main"].poll_interval, 1.0); // clamped
+        assert_eq!(c.servers["main"].idle_poll_interval, 5.0);
+        assert_eq!((c.servers["second"].poll_interval, c.servers["second"].idle_poll_interval), (2.0, 5.0)); // the defaults
+        let odd = Config::parse(r#"{"servers": {"x": {"host": "h", "poll_interval": 4, "idle_poll_interval": 1}}}"#).unwrap();
+        assert_eq!(odd.servers["x"].idle_poll_interval, 4.0); // never quicker than while people play
         assert_eq!(c.servers["second"].display_name(), "Two");
         assert_eq!(c.servers["main"].spectator.as_ref().unwrap().width, 1280);
         assert!(c.problems().is_empty(), "{:?}", c.problems());
