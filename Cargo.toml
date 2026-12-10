@@ -1,6 +1,6 @@
 [package]
 name = "forge-gtv"
-version = "3.9.5"
+version = "3.9.6"
 edition = "2024"
 rust-version = "1.89"
 description = "The Forge GTV - broadcast an Urban Terror server into Discord (live scoreboard, kill feed, optional spectator video)"

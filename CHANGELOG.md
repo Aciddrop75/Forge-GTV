@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 3.9.6 — 2026-12-10
+Fixes for what the bot log showed (the spectator video recovering from drop-offs, log noise), less network traffic to the
+game server and to Discord, and two security fixes. Nothing to change in the configuration. (3.9.5 was not published as a
+release: its changes, listed below, ship in this one.)
+
 Less network traffic to the game server and to Discord, so the bot never adds load or packet loss to a busy server. Nothing
 viewers see changes, apart from two small things marked **Behaviour change**.
 
