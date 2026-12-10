@@ -25,6 +25,34 @@ viewers see changes, apart from two small things marked **Behaviour change**.
   which is now every 30 s (was 20 s). Scores, players, the map and everything else still show within 4 s. Before, any player
   on the server meant an edit every 4 s, since pings move on every query.
 
+**From the bot log (3.3.0 to 3.9.3)**
+- **A spectator that drops off the server is started again at once.** The bot used to send the dropped client `reconnect` and
+  wait 70 s; in the log that never brought it back (9 times out of 9), while the restart that followed had it on the server
+  within about 10 s. Viewers now lose about 30 s of picture instead of about 90 s.
+- **A server that keeps letting the spectator go gets a pause, and one clear warning.** On 6 December the ctf spectator was
+  dropped about 40 s after every join for 12 minutes and restarted every 2 minutes, with no reason given. After three
+  drop-offs in a row within 5 minutes of joining the bot now waits longer between tries (3, 6, 12, then 15 min) and says once
+  what to look for on the game server (idle kick, an auth or anti-cheat mod, a name filter, a second client with the same name).
+- **No camera, team or spectate-key commands to a client that is not on the server.** They only showed up as
+  `Unknown command "follow"` / `"team"` / `"ut_weaptoggle"` in its console, and those lines pushed out the line that said why it
+  left. That noise is also left out of the client output the bot reports.
+- **`/gtv rcon` asks for the player list once more before saying the server did not answer** (two `slap`s in the log failed
+  that way). Only the read-only `status` is repeated, never the command itself.
+- **No "Failed to cleanly shutdown shard" warnings** when the bot stops or reconnects after Discord refused the connection,
+  and Discord's routine gateway reconnects (`Unknown unclean close 1001`, "CloudFlare WebSocket proxy restarting") are no
+  longer logged as warnings. Real gateway errors still are.
+- The rest of the log needs no change: the Discord update failures (HTTP errors, 500/503, "Could not decode json") are
+  Discord-side and are already retried and summarised; "Disallowed gateway intents" was fixed in 3.6 with the fallback
+  without chat relay; the "wrong password" lines are sign-in attempts from this computer.
+
+**Security**
+- **The video's server password is no longer on the game client's command line**, where any account on the machine could
+  read it with `ps`. It is written to the client's boot config, created owner-only (0600), with quotes and line breaks removed.
+- **The Discord-to-game chat relay sends at most one line a second per server.** Servers built on ioquake3 answer only about one
+  status or rcon packet a second from one address after a short burst; a busy Discord channel could use that up, and then the
+  scoreboard's status queries and `/gtv rcon` went unanswered. The per-person list of the relay no longer grows forever.
+- `serde` 1.0.229 (yanked) updated to 1.0.230; `cargo audit` reports nothing.
+
 ## 3.9.5 — 2026-12-07
 A review for security and for up-to-date Rust, plus a rewrite of the install guides. Nothing here changes how the bot looks or
 what it does for viewers; two things behave differently and are marked **Behaviour change**.

@@ -74,6 +74,10 @@ fn is_escape(k: &str) -> bool {
 pub fn build_boot_cfg(cfg: &SpectatorConfig) -> String {
     let name = cfg.client_name.replace(['"', ';', '\n', '\r'], "");
     let mut b = format!("seta name \"{}\"\nseta cl_autoRecordDemo 0\nseta s_volume 0.6\nbind {} \"exec {}\"\n", name, CMD_KEY, CMD_CFG);
+    if !cfg.password.is_empty() {
+        // a quote or a line break would end the value and start another console command
+        b.push_str(&format!("set password \"{}\"\n", cfg.password.replace(['"', '\n', '\r'], "")));
+    }
     if cfg.hide_chat {
         // show no chat lines (public or team) and no console notices on screen, so nothing typed in the game reaches the video
         b.push_str("seta cg_chatHeight 0\nseta cg_teamChatHeight 0\nseta cg_chatTime 0\nseta cg_teamChatTime 0\nseta con_notifytime 0\n");
@@ -109,9 +113,8 @@ pub fn build_client_argv(cfg: &SpectatorConfig, host: &str, port: u16, home: &st
         // pin the window to the top-left corner so the desktop capture frames it exactly
         a.extend([s("+set"), s("vid_xpos"), s("0"), s("+set"), s("vid_ypos"), s("0")]);
     }
-    if !cfg.password.is_empty() {
-        a.extend([s("+set"), s("password"), s(&cfg.password)]);
-    }
+    // the server password is not given here: anyone on the machine can read a program's command line (`ps`), so it goes
+    // in the boot cfg (owner-only), which runs before `+connect`
     if cfg.audio != "silent" {
         a.extend(crate::audio::client_sound_args());
     }
@@ -267,10 +270,18 @@ pub fn interesting_client_lines(text: &str, n: usize) -> Vec<String> {
         .map(|l| l.trim_end().to_string())
         .filter(|l| {
             let t = l.trim();
-            !t.is_empty() && !(t.ends_with(" files)") && t.contains(".pk3")) && !t.starts_with("----- ") && !is_benign(t)
+            !t.is_empty() && !(t.ends_with(" files)") && t.contains(".pk3")) && !t.starts_with("----- ") && !is_benign(t) && !is_own_command_echo(t)
         })
         .collect();
     lines[lines.len().saturating_sub(n)..].to_vec()
+}
+
+/// What the client prints when it runs the bot's own commands (`exec gtv_cmd.cfg`, and `follow` / `team` / the spectate
+/// key's weapon command answered with "Unknown command" while it is off the server). It hides the lines that say why the
+/// client left, so it is left out of the reported output.
+fn is_own_command_echo(line: &str) -> bool {
+    line == format!("execing {}", CMD_CFG)
+        || ["follow", "team", "reconnect", "ut_weaptoggle"].iter().any(|c| line == format!("Unknown command \"{}\"", c))
 }
 
 pub fn is_benign(line: &str) -> bool {
@@ -364,8 +375,25 @@ struct Health {
     restart_requested: bool,
     /// client_started value for which the "is the game playing into the sink" check was done.
     sound_checked_for: f64,
-    /// The last_seen moment a `reconnect` was already asked for (the client dropped off after loading the map).
+    /// The last_seen moment the drop-off was already handled for (the client dropped off after joining).
     reconnect_for: f64,
+    /// When the last status answer from the server came in (last_seen equals it while the client is in that answer).
+    last_observed: f64,
+    /// Drop-offs in a row that came soon after joining (a server that keeps letting the spectator go), and whether the
+    /// hint about that was given for this run of drop-offs.
+    quick_drops: u32,
+    quick_drop_warned: bool,
+}
+
+/// How long the spectator must stay on the server for a later drop-off not to count as "soon after joining".
+const STEADY_SECS: f64 = 300.0;
+
+impl Health {
+    /// Is the client on the server according to the latest status answer (and that answer is recent)? Commands sent to a
+    /// client that has dropped off only end up as "Unknown command" in its console.
+    fn present(&self, now: f64) -> bool {
+        self.last_seen > 0.0 && self.last_seen >= self.last_observed && now - self.last_seen < 20.0
+    }
 }
 
 pub struct Streamer {
@@ -469,7 +497,8 @@ impl Streamer {
         for d in [self.hls_dir(), self.home_dir().join(&self.cfg.game_dir), self.logs_dir()] {
             tokio::fs::create_dir_all(&d).await?;
         }
-        tokio::fs::write(self.home_dir().join(&self.cfg.game_dir).join(BOOT_CFG), build_boot_cfg(&self.cfg)).await?;
+        // owner-only: it can hold the game server's password
+        crate::config::write_private(&self.home_dir().join(&self.cfg.game_dir).join(BOOT_CFG), build_boot_cfg(&self.cfg).as_bytes())?;
 
         let mut tasks = Vec::new();
         if self.platform == Platform::Linux && self.cfg.manage_display {
@@ -493,7 +522,12 @@ impl Streamer {
         let mut argv = build_client_argv(&self.cfg, &self.host, self.port, &home, self.platform);
         with_own_client_port(&mut argv, &self.cfg, self.display_num());
         tasks.push(self.spawn_supervised("client", Ok(argv), env.clone(), Some(PathBuf::from(&self.cfg.base_path)), rx()));
-        self.health.lock().unwrap().client_started = urt::now();
+        {
+            let mut h = self.health.lock().unwrap();
+            h.client_started = urt::now();
+            h.quick_drops = 0;
+            h.quick_drop_warned = false;
+        }
         let hls = self.hls_dir().to_string_lossy().into_owned();
         let (enc, note) = crate::gpu::resolve(&self.cfg, self.platform).await;
         tracing::info!("[{}] {}", self.key, note);
@@ -755,6 +789,7 @@ impl Streamer {
         let mut h = self.health.lock().unwrap();
         h.last_snap = Some(snap.clone());
         let now = urt::now();
+        h.last_observed = now;
         if snap.players.iter().any(|p| p.name == self.name_clean) {
             h.last_seen = now;
             if h.joined_at < h.client_started {
@@ -813,29 +848,39 @@ impl Streamer {
                     h.join_fails = 0;
                     h.last_reason.clear();
                 }
+                {
+                    let mut h = self.health.lock().unwrap();
+                    if h.quick_drops > 0 && h.present(now) && now - h.joined_at >= STEADY_SECS {
+                        h.quick_drops = 0;
+                        h.quick_drop_warned = false;
+                    }
+                }
                 self.check_sound_once(started).await;
             }
-            // It was on the server in this run and has dropped off (in a real log this happened right after a slow map
-            // load, with no message): ask it to reconnect - much quicker than starting the whole client again.
-            let (seen, last_seen, asked) = {
-                let h = self.health.lock().unwrap();
-                (h.last_seen >= h.client_started && h.last_seen > 0.0, h.last_seen, h.reconnect_for)
-            };
-            if seen && now - last_seen > 20.0 && now - last_seen < 80.0 && asked != last_seen {
-                self.health.lock().unwrap().reconnect_for = last_seen;
-                let console = self.console_tail(20_000);
-                tracing::info!("[{}] the spectator dropped off the server{}; asking it to reconnect", self.key,
-                    explain_join(&console).map(|h| format!(" ({})", h)).unwrap_or_default());
-                self.run_commands(&["reconnect".to_string()]).await;
+            // It was on the server in this run and has dropped off. Start the client again at once: in the logs a
+            // `reconnect` sent to the dropped client never brought it back (it cost 70 s before this restart came
+            // anyway), while a fresh client was on the server again within about 10 s.
+            if let Some(level) = self.handle_drop(now) {
+                if level == 0 {
+                    {
+                        let mut h = self.health.lock().unwrap();
+                        h.client_started = now;
+                        h.restart_requested = true;
+                    }
+                    self.restart_client();
+                }
                 continue;
             }
             // map downloads can be slow; after failed attempts wait longer before the next (up to 15 minutes), so a
-            // server that is down, full or refusing the spectator does not get a new connection every two minutes
-            let grace = (90.0 * 2f64.powi(fails.min(4) as i32)).min(900.0);
+            // server that is down, full or refusing the spectator does not get a new connection every two minutes. A
+            // server that keeps letting the spectator go soon after it joins is given the same growing pause.
+            let quick = self.health.lock().unwrap().quick_drops;
+            let level = fails.max(quick.saturating_sub(2));
+            let grace = (90.0 * 2f64.powi(level.min(4) as i32)).min(900.0);
             if now - reference > grace {
                 let console = self.console_tail(40_000);
                 let reason = explain_join(&console).unwrap_or("").to_string();
-                let next = (90.0 * 2f64.powi((fails + 1).min(4) as i32)).min(900.0);
+                let next = (90.0 * 2f64.powi((level + 1).min(4) as i32)).min(900.0);
                 let first = fails == 0;
                 let changed = reason != self.health.lock().unwrap().last_reason;
                 if first || changed {
@@ -858,6 +903,43 @@ impl Streamer {
                 self.restart_client();
             }
         }
+    }
+
+    /// The client was on the server in this run and is no longer in the status answers. Returns None when that is not
+    /// the case (or was already handled); otherwise reports it and returns the back-off level: 0 = start the client again
+    /// now, more = a server that keeps letting the spectator go soon after it joins, so the restart waits for the
+    /// watchdog's growing pause instead.
+    fn handle_drop(&self, now: f64) -> Option<u32> {
+        let (quick, warn_now) = {
+            let mut h = self.health.lock().unwrap();
+            let seen = h.last_seen >= h.client_started && h.last_seen > 0.0;
+            if !seen || now - h.last_seen <= 20.0 || h.reconnect_for == h.last_seen {
+                return None;
+            }
+            h.reconnect_for = h.last_seen;
+            let stayed = h.last_seen - h.joined_at.max(h.client_started);
+            h.quick_drops = if stayed < STEADY_SECS { h.quick_drops + 1 } else { 0 };
+            let warn_now = h.quick_drops >= 3 && !h.quick_drop_warned;
+            if warn_now {
+                h.quick_drop_warned = true;
+            }
+            (h.quick_drops, warn_now)
+        };
+        let console = self.console_tail(40_000);
+        let why = explain_join(&console).map(|h| format!(" ({})", h)).unwrap_or_default();
+        let level = quick.saturating_sub(2);
+        if level == 0 {
+            tracing::info!("[{}] the spectator dropped off the server{}; starting the client again", self.key, why);
+        } else {
+            let wait = (90.0 * 2f64.powi(level.min(4) as i32)).min(900.0);
+            tracing::info!("[{}] the spectator dropped off the server again{} ({} times in a row soon after joining); next try in {:.0} min", self.key, why, quick, wait / 60.0);
+        }
+        if warn_now {
+            let last = interesting_client_lines(&console, 8).join("\n    ");
+            tracing::warn!("[{}] the game server keeps letting the spectator go within minutes of joining ({} times in a row). Check the game server's console or games.log at these times for the reason: an idle kick (g_inactivity), an auth or anti-cheat mod, a name filter, or another client with the same name.{}",
+                self.key, quick, if last.is_empty() { String::new() } else { format!("\n    client said last ({}):\n    {}", self.console_path().display(), last) });
+        }
+        Some(level)
     }
 
     /// Once per client start, after it has joined: is the game really playing into the bot's sound sink?
@@ -905,7 +987,7 @@ impl Streamer {
         let now = urt::now();
         let known_wrong = {
             let mut h = self.health.lock().unwrap();
-            let on_server = h.last_seen > h.client_started && now - h.last_seen < 20.0;
+            let on_server = h.last_seen > h.client_started && h.present(now);
             if !on_server || now - h.client_started < 15.0 {
                 return;
             }
@@ -996,7 +1078,7 @@ impl Streamer {
         let retry = {
             let mut h = self.health.lock().unwrap();
             let event = h.joined_at.max(h.map_event);
-            let seen_after = h.last_seen > event && now - h.last_seen < 20.0;
+            let seen_after = h.last_seen > event && h.present(now);
             if event <= 0.0 || event < h.client_started || !seen_after || now - event < 8.0 {
                 return; // not joined yet / map still loading
             }
@@ -1031,7 +1113,7 @@ impl Streamer {
         {
             let mut h = self.health.lock().unwrap();
             let event = h.joined_at.max(h.map_event);
-            let seen_after = h.last_seen > event && now - h.last_seen < 20.0;
+            let seen_after = h.last_seen > event && h.present(now);
             if event <= 0.0 || event < h.client_started || !seen_after || now - event < self.cfg.escape_delay || h.esc_for == event {
                 return;
             }
@@ -1124,8 +1206,8 @@ impl Streamer {
                     (false, c.want.clone(), c.last_switch, c.current.clone())
                 }
             };
-            if pinned || !self.cfg.director {
-                continue;
+            if pinned || !self.cfg.director || !self.health.lock().unwrap().present(now) {
+                continue; // (a camera wish made while the client is away is kept for when it is back)
             }
             let want = match want {
                 Some(w) => Some(w),
@@ -1257,6 +1339,55 @@ mod tests {
     }
 
     #[test]
+    fn the_bots_own_commands_are_left_out_of_the_reported_client_output() {
+        // from a real log: the lines after the client fell back to its menu, which hid why it left
+        let log = "Server disconnected - timed out\nui loaded in 17183584 bytes on the hunk\nexecing gtv_cmd.cfg\nUnknown command \"team\"\nexecing gtv_cmd.cfg\nUnknown command \"follow\"\nUnknown command \"ut_weaptoggle\"\nUnknown command \"rcon_x\"\n";
+        assert_eq!(interesting_client_lines(log, 6), vec!["Server disconnected - timed out", "ui loaded in 17183584 bytes on the hunk", "Unknown command \"rcon_x\""]);
+    }
+
+    #[test]
+    fn a_dropped_spectator_is_started_again_at_once_and_a_server_that_keeps_dropping_it_gets_a_pause() {
+        let s = Streamer::with_platform("d", "127.0.0.1", 27960, &cfg(), 93, 0, None, Platform::Linux).unwrap();
+        let now = 10_000.0;
+        let drop_after = |stayed: f64| {
+            let mut h = s.health.lock().unwrap();
+            // each drop-off is a different last sighting
+            h.last_seen = now - 30.0 - stayed / 100.0;
+            h.joined_at = h.last_seen - stayed;
+            h.client_started = h.joined_at - 10.0;
+            h.last_observed = now;
+        };
+        // still in the last status answer, or only just missing from it: nothing happens
+        { let mut h = s.health.lock().unwrap(); h.client_started = now - 100.0; h.joined_at = now - 90.0; h.last_seen = now - 5.0; h.last_observed = now; }
+        assert_eq!(s.handle_drop(now), None);
+        // after a long stay: start again at once, and only once for that drop-off
+        drop_after(1000.0);
+        assert_eq!(s.handle_drop(now), Some(0));
+        assert_eq!(s.handle_drop(now), None);
+        assert_eq!(s.health.lock().unwrap().quick_drops, 0);
+        // dropped soon after joining: twice more at once, then a growing pause, with one warning for the run
+        for (i, want) in [0u32, 0, 1, 2].into_iter().enumerate() {
+            drop_after(40.0 + i as f64);
+            assert_eq!(s.handle_drop(now), Some(want), "drop {}", i + 1);
+        }
+        assert!(s.health.lock().unwrap().quick_drop_warned);
+        // a long stay ends the run
+        drop_after(1000.0);
+        assert_eq!(s.handle_drop(now), Some(0));
+        assert_eq!(s.health.lock().unwrap().quick_drops, 0);
+    }
+
+    #[test]
+    fn commands_wait_while_the_spectator_is_missing_from_the_last_status_answer() {
+        let mut h = Health { last_seen: 100.0, last_observed: 100.0, ..Default::default() };
+        assert!(h.present(105.0));
+        h.last_observed = 102.0; // a newer answer without the client in it
+        assert!(!h.present(105.0));
+        h.last_observed = 100.0;
+        assert!(!h.present(125.0)); // no answer for too long
+    }
+
+    #[test]
     fn the_client_writes_its_console_log_line_by_line() {
         let a = build_client_argv(&cfg(), "h", 1, "/w/home", Platform::Linux).join(" ");
         assert!(a.contains("+set logfile 2"), "{}", a);
@@ -1317,7 +1448,12 @@ mod tests {
         c2.password = "pw".into();
         c2.extra_client_args = vec!["+set".into(), "x".into(), "1".into()];
         let a = build_client_argv(&c2, "h", 1, "/h", Platform::Linux);
-        assert!(a.windows(2).any(|w| w == ["password", "pw"]) && a.contains(&"x".to_string()));
+        // the password stays off the command line (readable by anyone with `ps`) and goes in the boot cfg instead
+        assert!(!a.iter().any(|x| x == "pw" || x == "password") && a.contains(&"x".to_string()));
+        assert!(build_boot_cfg(&c2).lines().any(|l| l == "set password \"pw\""));
+        c2.password = "p\"w\nquit".into();
+        let b = build_boot_cfg(&c2);
+        assert!(b.contains("set password \"pwquit\"\n") && !b.contains("\nquit"), "{}", b);
     }
 
     #[test]

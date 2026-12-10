@@ -20,6 +20,11 @@ pub struct DiscordHandle {
 
 impl DiscordHandle {
     pub async fn shutdown(self) {
+        // A connection that already ended (Discord refused it, say) has no shard left to stop: asking it to only waits
+        // five seconds and logs "Failed to cleanly shutdown shard".
+        if self.task.is_finished() {
+            return;
+        }
         self.shard_manager.shutdown_all().await;
         let _ = tokio::time::timeout(std::time::Duration::from_secs(5), self.task).await;
     }

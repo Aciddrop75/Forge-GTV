@@ -31,6 +31,11 @@ pub const FEED_EVERY: f64 = 1.5;
 /// pings alone waits for this too: pings move a little on every query, and redrawing for them alone meant an edit at
 /// every chance whenever anyone was playing.
 pub const BOARD_REFRESH: f64 = 30.0;
+/// The game server answers at most about one connectionless packet a second from one address after a burst of ten
+/// (the rate limit of ioquake3-based servers, shared by rcon and the status queries). Several people chatting at once in Discord could
+/// otherwise use that up, and then the bot's own status queries and `/gtv rcon` commands go unanswered. So the relay
+/// sends at most one line every `RELAY_GAP` seconds for a server; the lines it leaves out get no 🎮 reaction.
+pub const RELAY_GAP: f64 = 1.0;
 /// How often events whose delay has run out are applied, and how often the posts are looked at.
 const FLUSH_EVERY: f64 = 0.2;
 const DISPLAY_EVERY: f64 = 0.25;
@@ -84,6 +89,8 @@ struct State {
     edit_quiet_fails: u32,
     names: Vec<String>,
     last_relay: HashMap<u64, f64>,
+    /// When the last Discord line went into the game (from anyone): see `RELAY_GAP`.
+    last_relay_any: f64,
     /// The live scoreboard as last drawn - what the post is closed with when the map changes.
     last_board: Option<Embed>,
     /// A new map started: the old posts are closed and fresh ones made (see `rotate`).
@@ -146,6 +153,7 @@ impl Watch {
                 edit_quiet_fails: 0,
                 names: vec![],
                 last_relay: HashMap::new(),
+                last_relay_any: 0.0,
                 last_board: None,
                 retired: None,
                 posted_at: urt::now(),
@@ -764,7 +772,6 @@ impl Watch {
 
     // ---- Discord -> game chat relay ----
 
-
     pub fn relay(self: &Arc<Self>, author_id: u64, author_name: &str, content: &str) -> bool {
         let c = &self.cfg;
         if !(c.relay_chat && !c.rcon_password.is_empty() && !content.is_empty()) {
@@ -773,10 +780,15 @@ impl Watch {
         let now = urt::now();
         {
             let mut st = self.st.lock().unwrap();
-            if now - st.last_relay.get(&author_id).copied().unwrap_or(0.0) < 2.0 {
+            if now - st.last_relay.get(&author_id).copied().unwrap_or(0.0) < 2.0 || now - st.last_relay_any < RELAY_GAP {
                 return false;
             }
+            // forget people who have not written for a while, so the list does not grow for ever
+            if st.last_relay.len() >= 256 {
+                st.last_relay.retain(|_, t| now - *t < 2.0);
+            }
             st.last_relay.insert(author_id, now);
+            st.last_relay_any = now;
         }
         let clean = |s: &str| -> String { s.chars().filter(|c| (' '..='~').contains(c) && !";\"\\%$^~`".contains(*c)).collect() };
         let text: String = clean(content).chars().take(110).collect::<String>().trim().to_string();
@@ -1258,6 +1270,7 @@ pub mod tests {
         let (w, _) = watch_with(cfg, 0);
         assert!(w.relay(1, "Ann;", "hello \"world\"; rcon quit"));
         assert!(!w.relay(1, "Ann", "again at once"));      // 2 s limit per author
+        assert!(!w.relay(3, "Cid", "someone else at once")); // at most one line a second for the server
         assert!(!w.relay(2, "Bob", "你好"));                 // nothing printable left
         let (w2, _) = watch_with(server(), 0);
         assert!(!w2.relay(1, "Ann", "hi"));                  // relay not enabled
