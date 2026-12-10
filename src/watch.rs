@@ -1251,6 +1251,94 @@ pub mod tests {
         std::fs::write(&out, serde_json::to_string_pretty(&json!({"size": size, "posts": posts})).unwrap()).unwrap();
     }
 
+    /// Developer tool, not a test: play one made-up CTF match through the real log parser and write the posts it makes
+    /// (scoreboard, live feed, the drop-down and Watch button under them, one player card and the match summary) as JSON
+    /// for `tools/discord_shots.js`, which draws the README pictures from it.
+    ///   GTV_SHOTS_OUT=/path/shots.json cargo test dump_readme_shots -- --ignored
+    #[ignore]
+    #[test]
+    fn dump_readme_shots() {
+        let out = std::path::PathBuf::from(std::env::var("GTV_SHOTS_OUT").expect("GTV_SHOTS_OUT"));
+        let mut cfg = server();
+        cfg.key = "pub1".into();
+        cfg.name = "TFG | Public CTF".into();
+        let (w, _) = watch_with(cfg, 20);
+        set_live(&w, |l| {
+            l.name = "The Forge".into();
+            l.color = Some(0xE67E22);
+            l.logo_url = "logo".into();
+            l.icon_url = "icon".into();
+        });
+        // (name, team 1=red 2=blue, score on the server)
+        let players: [(&str, u8, i64); 10] = [
+            ("Aciddrop", 1, 34), ("Viper", 1, 22), ("Nova", 1, 15), ("Rook", 1, 12), ("Echo", 1, 5),
+            ("Blaze", 2, 21), ("Kestrel", 2, 29), ("Moth", 2, 17), ("Pike", 2, 7), ("Wren", 2, 16),
+        ];
+        for (slot, (n, team, _)) in players.iter().enumerate() {
+            feed(&w, &format!("ClientUserinfoChanged: {} n\\{}\\t\\{}", slot, n, team), 1.0);
+        }
+        let guns = ["UT_MOD_LR300", "UT_MOD_AK103", "UT_MOD_G36", "UT_MOD_SR8", "UT_MOD_DEAGLE", "UT_MOD_UMP45", "UT_MOD_SPAS", "UT_MOD_M4"];
+        // a fixed pseudo-random match, so the picture is the same every time
+        let mut seed: u64 = 7;
+        let mut rnd = |n: u64| { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) % n };
+        let mut t = 10.0;
+        let kill = |w: &Watch, k: usize, v: usize, gun: &str, head: bool, t: f64| {
+            if head {
+                feed(w, &format!("Hit: {} {} 0 0: {} hit {} in the Head", v, k, players[k].0, players[v].0), t);
+            }
+            feed(w, &format!("Kill: {} {} 0: {} killed {} by {}", k, v, players[k].0, players[v].0, gun), t + 0.1);
+        };
+        for _ in 0..140 {
+            // better players win more often
+            let k = (rnd(10) as usize).min(rnd(10) as usize);
+            let k = if rnd(2) == 0 { k } else { (k + 5) % 10 };
+            let v = (if k < 5 { 5 } else { 0 }) + rnd(5) as usize;
+            kill(&w, k, v, guns[rnd(guns.len() as u64) as usize], rnd(4) == 0, t);
+            t += 3.0;
+        }
+        // the last few moments, written out so the feed shows every kind of line
+        kill(&w, 0, 5, "UT_MOD_LR300", true, t);
+        feed(&w, "Flag: 5 0: team_CTF_redflag", t + 0.5);
+        feed(&w, "Flag Return: RED", t + 4.0);
+        kill(&w, 6, 1, "UT_MOD_AK103", false, t + 6.0);
+        feed(&w, "ClientUserinfoChanged: 10 n\\Lynx\\t\\3", t + 7.0);
+        kill(&w, 2, 7, "UT_MOD_G36", true, t + 8.0);
+        kill(&w, 0, 8, "UT_MOD_DEAGLE", true, t + 11.0);
+        kill(&w, 9, 3, "UT_MOD_SR8", true, t + 12.0);
+        kill(&w, 1, 9, "UT_MOD_SPAS", false, t + 13.0);
+        feed(&w, "Flag: 0 2: team_CTF_blueflag", t + 15.0);
+        kill(&w, 5, 4, "UT_MOD_UMP45", false, t + 17.0);
+        kill(&w, 0, 6, "UT_MOD_LR300", true, t + 18.0);
+        w.flush_due(t + 100.0);
+        w.st.lock().unwrap().snaps.push_back(Snapshot {
+            ts: t, online: true, hostname: "TFG | Public CTF".into(), mapname: "ut4_turnpike".into(), gametype: 7, max_clients: 16,
+            red: Some(4), blue: Some(2),
+            players: players.iter().map(|(n, _, s)| urt::Player { name: n.to_string(), score: *s, ping: 24 + n.bytes().map(i64::from).sum::<i64>() * 7 % 61 })
+                .chain([urt::Player { name: "Lynx".into(), score: 0, ping: 41 }]).collect(),
+        });
+        let (board, names) = w.build_board(t + 20.0 + 5.0);
+        let mut comps = w.components(&names);
+        // no video runs in a test; this is the address a server with video on would link to
+        comps.watch_url = Some("https://gtv.example.org/watch/pub1".into());
+        let summary = {
+            let top = Watch::top_fraggers(&w.st.lock().unwrap());
+            w.live().brand(Watch::summary_embed(&top, 7, w.cfg.display_name()).unwrap())
+        };
+        let to_json = |e: &Embed| json!({
+            "title": e.title, "description": e.description, "color": e.color,
+            "fields": e.fields.iter().map(|f| json!({"name": f.name, "value": f.value, "inline": f.inline})).collect::<Vec<_>>(),
+            "footer": e.footer, "author": e.author, "author_icon": e.author_icon, "thumbnail": e.thumbnail, "image": e.image, "timestamp": e.timestamp,
+        });
+        let doc = json!({
+            "board": to_json(&board),
+            "feed": to_json(&w.build_feed()),
+            "components": {"players": comps.player_options, "watch_url": comps.watch_url},
+            "card": to_json(&w.player_card("Aciddrop")),
+            "summary": to_json(&summary),
+        });
+        std::fs::write(&out, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+    }
+
     #[test]
     fn discords_passing_errors_are_told_apart_from_refusals() {
         for t in ["Error while sending HTTP request.", "[Serenity] Could not decode json when receiving error response from discord:, expected value at line 1 column 1",

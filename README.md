@@ -35,6 +35,47 @@ and a self-installing single file for Linux and Windows.
 > **Renamed.** This project was called *UrT GTV for Discord* up to 3.1.9. If you have an old install, see
 > [Moving from "UrT GTV"](#moving-from-urt-gtv).
 
+## A look inside
+
+**In the Discord channel.** One live scoreboard per server, kept up to date, with the kill feed under it. Anyone can pick a
+player from the drop-down for a private player card, and the **Watch live video** button opens the spectator stream when video
+is on. When the map ends, the top fraggers are posted.
+
+<p align="center">
+  <img src="docs/img/discord-live.png" width="620" alt="The live scoreboard, the player-card drop-down, the Watch button and the live feed in a Discord channel">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/img/discord-player-card.png" alt="Picking a player from the drop-down opens a player card only you can see"></td>
+    <td width="50%"><img src="docs/img/discord-summary.png" alt="The match summary with the top three fraggers"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Player card (only the person who asked sees it)</sub></td>
+    <td align="center"><sub>Match summary</sub></td>
+  </tr>
+</table>
+
+<sub>These three are **previews**, not screenshots of a live server: the posts' text is made by the bot's own code from a
+made-up match (`cargo test dump_readme_shots -- --ignored`), and [`tools/discord_shots.js`](tools/discord_shots.js) lays them
+out like Discord's dark theme. The players are invented and the "TFG" logo is a placeholder for the picture you set in the
+Branding tab.</sub>
+
+**In the admin panel** (real screenshots):
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/img/panel-dashboard.png" alt="The panel's Dashboard with the Getting started checklist"></td>
+    <td width="50%"><img src="docs/img/panel-setup.png" alt="The panel's Setup tab, where the Discord bot is connected"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Dashboard</sub></td>
+    <td align="center"><sub>Setup: connect the Discord bot</sub></td>
+  </tr>
+</table>
+
+More panel pictures are in the install guides ([Linux](INSTALL-LINUX.md), [Windows](INSTALL-WINDOWS.md)).
+
 ---
 
 ## 1 · Install
