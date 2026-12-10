@@ -42,7 +42,7 @@ viewers see changes, apart from two small things marked **Behaviour change**.
   and Discord's routine gateway reconnects (`Unknown unclean close 1001`, "CloudFlare WebSocket proxy restarting") are no
   longer logged as warnings. Real gateway errors still are.
 - The rest of the log needs no change: the Discord update failures (HTTP errors, 500/503, "Could not decode json") are
-  Discord-side and are already retried and summarised; "Disallowed gateway intents" was fixed in 3.6 with the fallback
+  Discord-side and are already retried and summarised; "Disallowed gateway intents" was fixed in 3.5.1 with the fallback
   without chat relay; the "wrong password" lines are sign-in attempts from this computer.
 
 **Security**
