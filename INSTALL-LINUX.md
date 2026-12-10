@@ -1,6 +1,6 @@
 # The Forge GTV — Linux install guide
 
-**Owner: [TFG]Aciddrop** · Version 3.9.5 · Linux 64-bit (x86-64)
+**Owner: [TFG]Aciddrop** · Version 3.9.6 · Linux 64-bit (x86-64)
 
 > Looking for Windows? See `INSTALL-WINDOWS.md`. · Free software under the GNU GPL v3 or later, no warranty — see the end of this guide.
 >
@@ -74,19 +74,19 @@ release (top of the list), scroll to **Assets** and download the two **Linux** f
 
 ![Which files to download](docs/img/dia-release-download.png)
 
-* `forge-gtv-setup-3.9.5-linux-x86_64` — the installer (the number is the version you downloaded).
+* `forge-gtv-setup-3.9.6-linux-x86_64` — the installer (the number is the version you downloaded).
 * `SHA256SUMS-linux-x86_64.txt` — its checksum, to prove the download is complete and untampered.
 
 Put both in your **Downloads** folder — **not** in the folder you will install to (the installer refuses that).
 
 **A server with no browser?** Download them on your own computer and copy them over
-(`scp forge-gtv-setup-3.9.5-linux-x86_64 SHA256SUMS-linux-x86_64.txt you@your-server:Downloads/`), or on the server use
+(`scp forge-gtv-setup-3.9.6-linux-x86_64 SHA256SUMS-linux-x86_64.txt you@your-server:Downloads/`), or on the server use
 `wget` with the link you get from the Releases page (right-click a file → *Copy link address*):
 
 ```bash
 mkdir -p ~/Downloads && cd ~/Downloads
-wget https://github.com/Aciddrop75/Forge-GTV/releases/download/v3.9.5/forge-gtv-setup-3.9.5-linux-x86_64
-wget https://github.com/Aciddrop75/Forge-GTV/releases/download/v3.9.5/SHA256SUMS-linux-x86_64.txt
+wget https://github.com/Aciddrop75/Forge-GTV/releases/download/v3.9.6/forge-gtv-setup-3.9.6-linux-x86_64
+wget https://github.com/Aciddrop75/Forge-GTV/releases/download/v3.9.6/SHA256SUMS-linux-x86_64.txt
 ```
 
 **② Check it and make it runnable** (in a terminal):
@@ -95,8 +95,8 @@ wget https://github.com/Aciddrop75/Forge-GTV/releases/download/v3.9.5/SHA256SUMS
 
 1. **①** `cd ~/Downloads`, then `sha256sum -c SHA256SUMS-linux-x86_64.txt`. It must print the file name followed by **`OK`**.
    If it says **`FAILED`**, delete both files and download again — do not run it.
-2. **②** `chmod +x forge-gtv-setup-3.9.5-linux-x86_64` (this makes the file runnable).
-3. **③** Run it with `./forge-gtv-setup-3.9.5-linux-x86_64` (Part 3).
+2. **②** `chmod +x forge-gtv-setup-3.9.6-linux-x86_64` (this makes the file runnable).
+3. **③** Run it with `./forge-gtv-setup-3.9.6-linux-x86_64` (Part 3).
    If it says `Permission denied` even after `chmod`, the folder may be mounted `noexec`: copy the file into your home folder
    and run it from there.
 
@@ -106,7 +106,7 @@ wget https://github.com/Aciddrop75/Forge-GTV/releases/download/v3.9.5/SHA256SUMS
 
 ```bash
 cd ~/Downloads
-./forge-gtv-setup-3.9.5-linux-x86_64
+./forge-gtv-setup-3.9.6-linux-x86_64
 ```
 
 This is the real output. (It was run on a machine without a user service, so there the answer to ② was **3**; **on your
@@ -144,7 +144,7 @@ tries to open the panel in your web browser; on a server with no browser nothing
 
 ```bash
 cd ~/Downloads
-sudo ./forge-gtv-setup-3.9.5-linux-x86_64
+sudo ./forge-gtv-setup-3.9.6-linux-x86_64
 ```
 
 Answer: Enter for `/opt/forge-gtv`, Enter for **1) System service**, Enter for port `8787`. What it does:
@@ -174,9 +174,9 @@ nohup ~/forge-gtv/forge-gtv run >/dev/null 2>&1 &   # or run it inside tmux / sc
 
 ```bash
 read -rs FORGE_GTV_PASSWORD && export FORGE_GTV_PASSWORD      # type the password; nothing is echoed
-./forge-gtv-setup-3.9.5-linux-x86_64 install --yes --service user --dir "$HOME/forge-gtv" --no-open
-sudo --preserve-env=FORGE_GTV_PASSWORD ./forge-gtv-setup-3.9.5-linux-x86_64 install --yes --service system --dir /opt/forge-gtv --no-open
-./forge-gtv-setup-3.9.5-linux-x86_64 install --dry-run --yes --service user     # show what would happen, change nothing
+./forge-gtv-setup-3.9.6-linux-x86_64 install --yes --service user --dir "$HOME/forge-gtv" --no-open
+sudo --preserve-env=FORGE_GTV_PASSWORD ./forge-gtv-setup-3.9.6-linux-x86_64 install --yes --service system --dir /opt/forge-gtv --no-open
+./forge-gtv-setup-3.9.6-linux-x86_64 install --dry-run --yes --service user     # show what would happen, change nothing
 ```
 
 Options: `--dir`, `--service system|user|none`, `--admin-port N`, `--password P`, `--existing upgrade|clean|fresh`,

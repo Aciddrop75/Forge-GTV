@@ -8,11 +8,11 @@ making your own release from a fork.
 1. Fork the repository (or use your own copy) and open its **Actions** tab. If GitHub shows *I understand my workflows, go ahead and
    enable them*, press it.
 2. Choose the workflow **release** → **Run workflow**.
-3. Type a tag such as `v3.9.5` to build **and publish a Release**, or leave the box empty to only build.
+3. Type a tag such as `v3.9.6` to build **and publish a Release**, or leave the box empty to only build.
 4. Wait for the two builds (Linux and Windows, roughly 10–20 minutes the first time). Download the files from the **Releases** page,
    or, for an empty-tag run, from **Artifacts** at the bottom of the finished run.
 
-Pushing a tag that starts with `v` (`git tag v3.9.5 && git push origin v3.9.5`) does the same thing. The Linux file is built on
+Pushing a tag that starts with `v` (`git tag v3.9.6 && git push origin v3.9.6`) does the same thing. The Linux file is built on
 Ubuntu 22.04 (needs glibc 2.35 or newer). **The Windows installer has not been tested on a real Windows machine.**
 
 ## Option 2: compile on your own computer

@@ -1,6 +1,6 @@
 # The Forge GTV — Windows install guide
 
-**Owner: [TFG]Aciddrop** · Version 3.9.5 · Windows 10 / 11 (64-bit), also Windows Server 2019 and newer
+**Owner: [TFG]Aciddrop** · Version 3.9.6 · Windows 10 / 11 (64-bit), also Windows Server 2019 and newer
 
 > ## ⚠ Read this first: the Windows build is untested
 > The program was written and tested on **Linux**. The Windows installer, the Task Scheduler registration, the keep-alive
@@ -78,7 +78,7 @@ release (top of the list), scroll to **Assets** and download the two **Windows**
 
 ![Which files to download](docs/img/dia-release-download.png)
 
-* `forge-gtv-setup-3.9.5-windows-x86_64.exe` — the installer (the number is the version you downloaded).
+* `forge-gtv-setup-3.9.6-windows-x86_64.exe` — the installer (the number is the version you downloaded).
 * `SHA256SUMS-windows-x86_64.txt` — its checksum, to prove the download is complete and untampered.
 
 Put both in your **Downloads** folder — **not** in the folder you will install to (the installer refuses that).
@@ -87,7 +87,7 @@ Put both in your **Downloads** folder — **not** in the folder you will install
 
 ```powershell
 cd "$env:USERPROFILE\Downloads"
-$h = (Get-FileHash .\forge-gtv-setup-3.9.5-windows-x86_64.exe -Algorithm SHA256).Hash
+$h = (Get-FileHash .\forge-gtv-setup-3.9.6-windows-x86_64.exe -Algorithm SHA256).Hash
 if ((Get-Content .\SHA256SUMS-windows-x86_64.txt) -match $h) { "OK - the file is intact" } else { "DOES NOT MATCH - download it again" }
 ```
 
@@ -163,10 +163,10 @@ create a shortcut there with the target `"%LOCALAPPDATA%\forge-gtv\forge-gtv.cmd
 ```powershell
 # type the password without showing it (works in Windows PowerShell and PowerShell 7):
 $env:FORGE_GTV_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'Admin password')).Password
-.\forge-gtv-setup-3.9.5-windows-x86_64.exe install --yes --service logon --no-open
+.\forge-gtv-setup-3.9.6-windows-x86_64.exe install --yes --service logon --no-open
 # administrator PowerShell:
-.\forge-gtv-setup-3.9.5-windows-x86_64.exe install --yes --service startup --dir "C:\ProgramData\forge-gtv" --no-open
-.\forge-gtv-setup-3.9.5-windows-x86_64.exe install --dry-run --yes --service logon     # show what would happen, change nothing
+.\forge-gtv-setup-3.9.6-windows-x86_64.exe install --yes --service startup --dir "C:\ProgramData\forge-gtv" --no-open
+.\forge-gtv-setup-3.9.6-windows-x86_64.exe install --dry-run --yes --service logon     # show what would happen, change nothing
 ```
 
 Options: `--dir`, `--service startup|logon|none`, `--admin-port N`, `--password P`, `--existing upgrade|clean|fresh`, `--no-video-deps`,
@@ -457,7 +457,7 @@ If you do not want to trust a prebuilt `.exe`, build it from the source (the *So
    (the file name on your own build; the Releases page names it `SHA256SUMS-windows-x86_64.txt`).
    The first build downloads and compiles dependencies and takes several minutes.
 
-More detail: `BUILDING.md`. Alternative: `.github/workflows/release.yml` — pushing a tag such as `v3.9.5` makes GitHub build the Windows
+More detail: `BUILDING.md`. Alternative: `.github/workflows/release.yml` — pushing a tag such as `v3.9.6` makes GitHub build the Windows
 and Linux installers.
 
 ## 13. Troubleshooting

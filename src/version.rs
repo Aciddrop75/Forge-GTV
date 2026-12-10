@@ -7,7 +7,7 @@
 pub const APP_NAME: &str = "The Forge GTV";
 pub const OWNER: &str = "[TFG]Aciddrop";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const RELEASE_DATE: &str = "2026-12-07";
+pub const RELEASE_DATE: &str = "2026-12-10";
 
 /// The credit line carried by every post the bot makes (Discord footers, the web player). Clan branding changes how the
 /// bot looks, never this line: it is part of the licence terms of the project.

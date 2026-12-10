@@ -212,7 +212,14 @@ pub async fn run(cfg: &ServerConfig, action: &Action) -> Result<(String, String)
         return Err("Rcon commands are not switched on for this server.".into());
     }
     let (host, port, pw) = (cfg.host.as_str(), cfg.port, cfg.rcon_password.as_str());
-    let Some(text) = urt::rcon_collect(host, port, pw, "status").await else {
+    // `status` only reads, so a lost answer (UDP, or the server's per-address rate limit after a burst of status queries)
+    // is asked for once more before the admin is told the server did not answer.
+    let mut answer = urt::rcon_collect(host, port, pw, "status").await;
+    if answer.is_none() {
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        answer = urt::rcon_collect(host, port, pw, "status").await;
+    }
+    let Some(text) = answer else {
         return Err("The game server did not answer. Is it online, and are the address and port in the bot's settings right?".into());
     };
     if let Some(r) = refusal(&text) {
