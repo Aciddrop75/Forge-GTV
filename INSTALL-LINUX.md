@@ -492,7 +492,16 @@ The new password is printed once. To choose it yourself, set `FORGE_GTV_PASSWORD
 
 ## 10. Upgrade, roll back, uninstall
 
-**Upgrade.** Download the newer installer (Part 2) and run it **the same way you installed** (with `sudo` for B, without for A).
+**Updates by themselves (from 3.9.7).** The bot looks at the GitHub Releases page a minute after it starts and then every
+6 hours. When there is a newer version it downloads the installer, checks it against the release's `SHA256SUMS` file, runs it
+once to see that it starts, puts it in `releases/<version>/`, makes it current and restarts into it. It waits while any
+broadcast is running, because a restart ends them. Your config, data and logs are not touched. In the panel: **Settings →
+Updates** shows what is installed and what is out, with **Check now**, **Update now** and two switches (look by itself,
+install by itself). From the command line: `~/forge-gtv/forge-gtv update --check` (only look) or `… update` (install, then
+`… restart`). Option B (installed with `sudo`): the bot may not write its own `releases/` folder, so it only tells you;
+install with `sudo /opt/forge-gtv/forge-gtv update && sudo /opt/forge-gtv/forge-gtv restart`.
+
+**Upgrade by hand.** Download the newer installer (Part 2) and run it **the same way you installed** (with `sudo` for B, without for A).
 It finds the install and asks: **1) Upgrade** (keeps config, data, logs, service — recommended) · **2) Clean reinstall** (old
 folder moved to `<folder>.bak-<timestamp>`) · **3) Abort**.
 

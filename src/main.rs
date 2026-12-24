@@ -21,6 +21,7 @@ mod logbuf;
 mod runtime;
 mod serve;
 mod spectator;
+mod update;
 mod urt;
 mod util;
 mod version;
@@ -174,6 +175,15 @@ enum Cmd {
         #[arg(long)]
         config: Option<PathBuf>,
     },
+    /// Look for a new version on GitHub and install it (keeps the config and data; `rollback` goes back)
+    Update {
+        /// Only say whether there is a newer version
+        #[arg(long)]
+        check: bool,
+        /// Install folder (default: the one this copy runs from)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
     /// Print the version
     Version,
     /// Show the licence (GNU GPL v3 or later), the no-warranty notice and the non-affiliation notice
@@ -235,6 +245,25 @@ fn real_main(cli: Cli) -> anyhow::Result<i32> {
         }
     };
     match cmd {
+        Cmd::Update { check, dir } => rt().block_on(async move {
+            let rel = update::latest().await?;
+            if !update::is_newer(&rel.version, version::VERSION) {
+                println!("v{} is the newest version ({}).", version::VERSION, rel.page);
+                return Ok(0);
+            }
+            println!("v{} is available (this is v{}): {}", rel.version, version::VERSION, rel.page);
+            if check {
+                return Ok(0);
+            }
+            let dest = match dir {
+                Some(d) => d,
+                None => update::install_dir().map_err(|e| anyhow::anyhow!(e))?,
+            };
+            let v = update::install(&dest, &rel).await?;
+            println!("v{} is installed in {} and is now current. Restart the bot to start it: {} restart", v, dest.display(), dest.join(install::exe_name()).display());
+            println!("(To go back: {} rollback)", dest.join(install::exe_name()).display());
+            Ok(0)
+        }),
         Cmd::Version => {
             println!("{}\n{}", version::banner(), version::short_notice());
             Ok(0)
