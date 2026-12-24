@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
-**The bot updates itself from the GitHub Releases page**, like the Echelon rebuild does.
+## 3.9.7 — 2026-12-24
+**The bot updates itself from the GitHub Releases page**, like the Echelon rebuild does. Install this version by hand once
+(Part 10 of the install guide); later versions then arrive by themselves.
 - **Behaviour change — on by default.** A minute after start-up and every 6 hours the bot asks GitHub for the newest release.
   When it is newer, it downloads this system's installer and the release's `SHA256SUMS` file, refuses the file if the
   checksum differs, runs it once (`version`) to see that it starts and is the version it says, puts it in
@@ -18,6 +19,11 @@
   sudo. On Windows the panel shows and links the new release, and it is installed with the installer as before.
 - Downloads come only from this repository's release files over HTTPS, with no new dependencies (`reqwest` was already
   used by the Discord library).
+
+**Also in this release**
+- Dependencies updated to their newest compatible releases (for example tokio 1.55.0, rustls 0.23.49, hyper-util 0.1.22,
+  russh 0.66.2); `cargo audit` reports nothing.
+- README: "A look inside", with previews of the Discord posts.
 
 ## 3.9.6 — 2026-12-10
 Fixes for what the bot log showed (the spectator video recovering from drop-offs, log noise), less network traffic to the
