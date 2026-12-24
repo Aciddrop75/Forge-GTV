@@ -23,6 +23,8 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 indexmap = { version = "2.14.2", features = ["serde"] }
 rand = "0.10.3"
 regex = "1.13.1"
+# the update check and download (already used by serenity, with the same TLS: no new crates)
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
 russh = { version = "0.66.1", default-features = false, features = ["flate2", "ring", "rsa"] }
 russh-sftp = "4.0.0"
 serde = { version = "1.0.229", features = ["derive"] }

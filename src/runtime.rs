@@ -123,6 +123,7 @@ pub async fn run(config_path: PathBuf, logs: LogBuffer) -> Result<i32> {
         }
     }
     discord::connect(&app).await;
+    tokio::spawn(crate::update::background(app.clone(), app.shutdown.rx()));
     if cfg.discord_token().is_empty() {
         tracing::info!("no Discord token yet - add it in the admin panel (Setup tab)");
     }

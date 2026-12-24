@@ -120,7 +120,8 @@ Download `forge-gtv-setup-<version>-windows-x86_64.exe` and `SHA256SUMS-windows-
   shared/data/  shared/logs/  shared/stream/
 ```
 
-**Upgrade:** run a newer installer and choose *Upgrade* — config, data and logs are kept, the old version
+**Updates:** an installed copy looks for a new release on GitHub by itself and installs it while no broadcast is running
+(Settings → Updates in the panel, or `forge-gtv update`; see the install guide). **Upgrade by hand:** run a newer installer and choose *Upgrade* — config, data and logs are kept, the old version
 stays in `releases/` for `forge-gtv rollback`. **Clean reinstall** moves the old folder aside to
 `<dir>.bak-<timestamp>`. **Uninstall:** `forge-gtv uninstall` asks whether to keep your settings; `forge-gtv uninstall --clean` removes everything (service, program, settings, data, logs and the folder; `--backups` also deletes the `.bak-*` folders; `--yes` skips the questions).
 
@@ -452,6 +453,7 @@ kill feed and everything else do not depend on it.
 ```
 forge-gtv install [--dir D] [--service system|user|startup|logon|none] [--yes] [--admin-port N] [--password P] [--dry-run] [--existing upgrade|clean] [--no-video-deps]
 forge-gtv uninstall [--clean] [--backups] [--yes]     forge-gtv rollback [VERSION]
+forge-gtv update [--check] [--dir DIR]   (install the newest release from GitHub; --check only says whether there is one)
 forge-gtv start | stop | restart | status | logs [-n N] [-f]
 forge-gtv check-config | check-servers [KEY] | check-stream [KEY] | check-gpu [--ffmpeg PATH]
 forge-gtv install-video-deps [--yes]        (Xvfb, xdotool, ffmpeg + the client's libraries on Linux; ffmpeg via winget on Windows)

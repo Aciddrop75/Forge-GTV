@@ -408,6 +408,10 @@ it yourself set `FORGE_GTV_PASSWORD` first (see the unattended install).
 
 ## 10. Upgrade, roll back, uninstall
 
+**Is there a new version?** The panel's **Settings → Updates** looks at the GitHub Releases page (at start-up, every 6 hours
+and with **Check now**) and links the new release. On Windows the update itself is still installed with the new installer, as
+below; only Linux installs replace themselves.
+
 **Upgrade.** Download the newer installer (Part 2) and run it **the same way you installed** (as administrator for B). It finds
 the install and asks: **Upgrade** (keeps config, data, logs, task) · **Clean reinstall** (old folder moved to
 `<folder>.bak-<timestamp>`) · **Abort**.

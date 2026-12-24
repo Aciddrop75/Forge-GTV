@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+**The bot updates itself from the GitHub Releases page**, like the Echelon rebuild does.
+- **Behaviour change — on by default.** A minute after start-up and every 6 hours the bot asks GitHub for the newest release.
+  When it is newer, it downloads this system's installer and the release's `SHA256SUMS` file, refuses the file if the
+  checksum differs, runs it once (`version`) to see that it starts and is the version it says, puts it in
+  `releases/<version>/`, points `current` at it and restarts into it. It waits until no broadcast is running (a restart ends
+  them and they are not started again by themselves) and looks again every 10 minutes. The config, data and logs in
+  `shared/` are not touched; the three versions before stay for `forge-gtv rollback`.
+- **Settings → Updates** in the panel: the installed and the newest version, the release notes, **Check now**, **Update now**
+  and two switches, "look by itself" and "install by itself". They are kept in `shared/data/updates.json`, not in
+  `config.json`, so rolling back to an older version still reads its config.
+- **`forge-gtv update`** installs the newest release from the command line; `forge-gtv update --check` only says whether
+  there is one.
+- Only an installed Linux copy whose `releases/` folder the bot's account may write replaces itself: the per-user install
+  (Option A). An install made with `sudo` (Option B, root owns `releases/`) shows the update and the command to run with
+  sudo. On Windows the panel shows and links the new release, and it is installed with the installer as before.
+- Downloads come only from this repository's release files over HTTPS, with no new dependencies (`reqwest` was already
+  used by the Discord library).
+
 ## 3.9.6 — 2026-12-10
 Fixes for what the bot log showed (the spectator video recovering from drop-offs, log noise), less network traffic to the
 game server and to Discord, and two security fixes. Nothing to change in the configuration. (3.9.5 was not published as a

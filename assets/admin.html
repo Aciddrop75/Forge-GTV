@@ -523,6 +523,42 @@ function rconCard() {
     }) }, "Save")), list,
     h("div", { style: "margin-top:12px" }, h("b", {}, "Servers: "), on.length ? on.map(([k]) => h("span", { class: "pill ok", style: "margin-right:6px" }, k)) : h("span", { class: "muted" }, "none yet — switch it on per server: Servers → edit → More options (needs the rcon password).")));
 }
+// ---------------------------------------------------------------- updates
+function updatesCard() {
+  const card = h("div", { class: "card" }, h("h2", {}, "Updates"), h("p", { class: "muted" }, "Loading…"));
+  const when = t => t ? new Date(t * 1000).toLocaleString() : "never";
+  const draw = u => {
+    const s = u.status, rel = s.latest, set = u.settings;
+    const ac = check(set.auto_check, "Look for a new version by itself (at start-up and every 6 hours)");
+    const ai = check(set.auto_install, "Install a new version by itself (only while no broadcast is running: a restart ends them)");
+    let line;
+    if (s.busy) line = h("p", {}, s.busy === "installing" ? "Installing the update…" : "Checking…");
+    else if (s.installed) line = h("p", {}, h("span", { class: "pill ok" }, "v" + s.installed + " installed"), " The bot is restarting into it — reload this page in a few seconds.");
+    else if (s.newer && rel) line = h("p", {}, h("span", { class: "pill warn" }, "v" + rel.version + " is available"), " You have v" + s.current + ".", s.waiting_for_broadcasts ? " It is installed by itself once the broadcasts have ended." : "");
+    else if (rel) line = h("p", {}, h("span", { class: "pill ok" }, "up to date"), " v" + s.current + " is the newest version.");
+    else line = h("p", { class: "muted" }, "Not checked yet. This is v" + s.current + ".");
+    const kids = [h("h2", {}, "Updates"),
+      h("p", { class: "muted" }, "New versions come from the Releases page of " + u.repo + " on GitHub. The download is checked against the release's SHA256SUMS file and started once before it is used; your settings, data and logs are kept, and “forge-gtv rollback” goes back to the version before."),
+      line,
+      h("p", { class: "muted" }, "Last checked: " + when(s.checked_at) + (rel && rel.published ? " · v" + rel.version + " published " + new Date(rel.published).toLocaleDateString() : ""))];
+    if (s.error) kids.push(h("div", { class: "fix" }, "✘ " + s.error));
+    if (s.newer && rel && u.can_install) kids.push(h("div", { class: "warnbox" }, u.can_install));
+    if (s.newer && rel && rel.notes) kids.push(h("details", {}, h("summary", {}, "What is new in v" + rel.version), h("pre", { style: "white-space:pre-wrap;font-size:12px" }, rel.notes)));
+    const acts = h("div", { class: "acts" },
+      h("button", { class: "b sec", onclick: e => act(e.target, async () => { try { draw(await api("POST", "/api/update/check")); } catch (err) { await load(); throw err; } }) }, "Check now"));
+    if (s.newer && rel && !u.can_install && !s.installed) acts.append(h("button", { class: "b", onclick: e => { if (confirm("Install v" + rel.version + " and restart the bot now? Running broadcasts will be stopped.")) act(e.target, async () => { try { await api("POST", "/api/update/install"); } catch (err) { await load(); throw err; } toast("v" + rel.version + " installed — restarting, reload this page in a few seconds", "ok"); load(); }); } }, "Update now"));
+    if (rel && rel.page) acts.append(h("button", { class: "b sec", onclick: () => window.open(rel.page, "_blank", "noopener,noreferrer") }, "Open the release"));
+    kids.push(acts, h("h3", { style: "margin:14px 0 4px" }, "Automatic updates"), ac, ai,
+      h("div", { class: "acts" }, h("button", { class: "b", onclick: e => act(e.target, async () => {
+        draw(await api("PUT", "/api/update", { auto_check: ac.querySelector("input").checked, auto_install: ai.querySelector("input").checked })); toast("Saved", "ok");
+      }) }, "Save")));
+    card.replaceChildren(...kids);
+  };
+  const load = async () => { try { draw(await api("GET", "/api/update")); } catch (e) { card.replaceChildren(h("h2", {}, "Updates"), h("div", { class: "fix" }, "✘ " + e.message)); } };
+  load();
+  return card;
+}
+
 function viewSettings(m) {
   const cfg = S.config, web = cfg.web || { host: "0.0.0.0", port: 8080, public_url: "", token: "" };
   const wh = text(web.host), wp = num(web.port), wu = text(web.public_url, { placeholder: "http://your-address:8080" }), wt = text(web.token, { type: "password" }), on = check(!!cfg.web, "Run the video web player");
@@ -548,6 +584,7 @@ function viewSettings(m) {
   m.append(h("div", { class: "card" }, h("h2", {}, "About The Forge GTV"),
     h("p", { class: "muted" }, "The Forge GTV is free software, released under the GNU General Public License, version 3 or later. You may use, study, share and change it; it comes with NO WARRANTY. Run “forge-gtv license” for the full notice, or read the LICENSE file in the source."),
     h("p", { class: "muted" }, "It is an independent community project. It is not made, endorsed or supported by Frozen Sand / the Urban Terror developers or by Discord Inc.; those names are trademarks of their owners. Urban Terror itself is not included. Chat typed in the game is never posted to Discord and is hidden on the video unless you change that.")));
+  m.append(updatesCard());
   m.append(h("div", { class: "card" }, h("h2", {}, "This installation"), h("p", { class: "mono" }, "Config file: " + S.state.config_path), h("p", { class: "mono" }, S.state.os + " / " + S.state.arch + " · v" + S.state.version),
     h("div", { class: "acts" }, h("button", { class: "b sec", onclick: e => act(e.target, async () => { await api("POST", "/api/discord/reconnect"); toast("Reconnecting…", "ok"); }) }, "Reconnect to Discord"),
       h("button", { class: "b red", onclick: e => { if (confirm("Restart the bot now? Running broadcasts will be stopped.")) act(e.target, async () => { const r = await api("POST", "/api/restart"); toast(r.under_service ? "Restarting — reload this page in a few seconds" : "Restarting a new copy — reload in a few seconds", "ok"); }); } }, "Restart the bot"))));

@@ -757,14 +757,50 @@ async fn restart(State(st): St) -> Api {
     ok(json!({"restarting": true, "under_service": crate::util::under_service()}))
 }
 
+// ------------------------------------------------------------------------------------------ updates
+
+fn update_view(st: &AdminState) -> serde_json::Value {
+    let s = crate::update::status();
+    json!({
+        "status": s,
+        "settings": crate::update::load_settings(&st.app.cfg().data_dir),
+        "can_install": crate::update::install_dir().err(),
+        "repo": crate::update::REPO,
+    })
+}
+
+async fn update_status(State(st): St) -> Api {
+    ok(update_view(&st))
+}
+
+async fn update_settings(State(st): St, Json(b): Json<crate::update::Settings>) -> Api {
+    crate::update::save_settings(&st.app.cfg().data_dir, &b).map_err(|e| ApiError::bad(e.to_string()))?;
+    ok(update_view(&st))
+}
+
+async fn update_check(State(st): St) -> Api {
+    crate::update::check_now().await.map_err(|e| ApiError::bad(e.to_string()))?;
+    ok(update_view(&st))
+}
+
+async fn update_install(State(st): St) -> Api {
+    let v = crate::update::install_now(&st.app).await.map_err(|e| ApiError::bad(e.to_string()))?;
+    ok(json!({"installed": v, "under_service": crate::util::under_service()}))
+}
+
 /// Exit code the supervisors (systemd / the Windows supervisor) treat as "start me again".
 pub const EXIT_RESTART: i32 = 75;
 
 pub fn restart_process() -> ! {
+    restart_process_into(None)
+}
+
+/// Restart; without a service, start `exe` (default: this program's own file) as the new copy.
+pub fn restart_process_into(exe: Option<std::path::PathBuf>) -> ! {
     if crate::util::under_service() {
         std::process::exit(EXIT_RESTART);
     }
-    if let Ok(exe) = std::env::current_exe() {
+    if let Some(exe) = exe.or_else(|| std::env::current_exe().ok()) {
         let _ = std::process::Command::new(exe).args(std::env::args().skip(1)).spawn();
     }
     std::process::exit(0);
@@ -1013,6 +1049,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/import", post(import_config))
         .route("/api/logs", get(logs))
         .route("/api/restart", post(restart))
+        .route("/api/update", get(update_status).put(update_settings))
+        .route("/api/update/check", post(update_check))
+        .route("/api/update/install", post(update_install))
         .layer(middleware::from_fn_with_state(st.clone(), require_login))
         .layer(middleware::from_fn_with_state(st.clone(), gate))
         .layer(middleware::from_fn(panel_headers))
@@ -1095,7 +1134,8 @@ mod tests {
     #[tokio::test]
     async fn everything_needs_a_session_except_login_and_hello() {
         let (mut c, _, _) = client(Some("correct horse"), "127.0.0.1:5000");
-        for (m, u) in [("GET", "/api/state"), ("GET", "/api/config"), ("POST", "/api/restart"), ("GET", "/api/logs")] {
+        for (m, u) in [("GET", "/api/state"), ("GET", "/api/config"), ("POST", "/api/restart"), ("GET", "/api/logs"),
+                       ("GET", "/api/update"), ("PUT", "/api/update"), ("POST", "/api/update/check"), ("POST", "/api/update/install")] {
             assert_eq!(c.go(m, u, None).await.0, StatusCode::UNAUTHORIZED, "{} {}", m, u);
         }
         let (s, v) = c.go("GET", "/api/hello", None).await;
@@ -1131,6 +1171,21 @@ mod tests {
         app.set_cfg(cfg);
         let (s, _, _) = c.call("GET", "/", None, false, "panel.example.org").await;
         assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn the_update_settings_are_kept_in_the_data_folder_and_a_test_build_cannot_replace_itself() {
+        let (mut c, app, _) = client(Some("pw-pw-pw-1"), "127.0.0.1:5000");
+        c.login("pw-pw-pw-1").await;
+        let (s, v) = c.go("GET", "/api/update", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["settings"], json!({"auto_check": true, "auto_install": true}));
+        assert!(v["can_install"].is_string(), "a test binary is not an installed copy: {}", v);
+        let (s, v) = c.go("PUT", "/api/update", Some(json!({"auto_check": true, "auto_install": false}))).await;
+        assert_eq!((s, v["settings"]["auto_install"].clone()), (StatusCode::OK, json!(false)));
+        assert!(!crate::update::load_settings(&app.cfg().data_dir).auto_install);
+        let (s, v) = c.go("POST", "/api/update/install", None).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{}", v);
     }
 
     #[tokio::test]
